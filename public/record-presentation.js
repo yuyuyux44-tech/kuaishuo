@@ -12,12 +12,14 @@ const outcomeLabels = {
 };
 
 export function sourceLabel(source) {
-  return sourceLabels[source] ?? '来源未知';
+  return Object.hasOwn(sourceLabels, source) ? sourceLabels[source] : '来源未知';
 }
 
 export function practiceStateLabel(outcome, dueAt) {
-  if (outcome == null) return '尚未练习';
+  if (outcome == null) {
+    return dueAt ? `历史结果未记录 · 下次 ${dueAt.slice(0, 10)}` : '尚未练习';
+  }
+  if (!Object.hasOwn(outcomeLabels, outcome)) return '状态未知';
   const label = outcomeLabels[outcome];
-  if (!label) return '状态未知';
   return dueAt ? `${label} · 下次 ${dueAt.slice(0, 10)}` : label;
 }
