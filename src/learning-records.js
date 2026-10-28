@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import { nextDueAt } from './review-schedule.js';
 
 const fields = ['kind', 'expression', 'meaning', 'usageRule', 'example'];
 
@@ -12,6 +13,10 @@ function validateRecord(input, requestId) {
     if (typeof input[field] !== 'string' || !input[field].trim() || input[field].length > 2000) {
       throw new TypeError(`${field} must be 1–2000 characters`);
     }
+  }
+  if (input.pronunciationTarget != null &&
+      (typeof input.pronunciationTarget !== 'string' || input.pronunciationTarget.length > 2000)) {
+    throw new TypeError('pronunciationTarget must be at most 2000 characters');
   }
 }
 
@@ -26,14 +31,31 @@ export function openStore(dbPath) {
       meaning TEXT NOT NULL,
       usage_rule TEXT NOT NULL,
       example TEXT NOT NULL,
+      pronunciation_target TEXT,
+      usage_due_at TEXT,
+      pronunciation_due_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )
   `);
+  const existingColumns = new Set(db.prepare('PRAGMA table_info(records)').all().map(row => row.name));
+  for (const [column, type] of [
+    ['pronunciation_target', 'TEXT'], ['usage_due_at', 'TEXT'], ['pronunciation_due_at', 'TEXT']
+  ]) {
+    if (!existingColumns.has(column)) db.exec(`ALTER TABLE records ADD COLUMN ${column} ${type}`);
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS attempts (
+    id TEXT PRIMARY KEY, record_id TEXT NOT NULL, dimension TEXT NOT NULL,
+    outcome TEXT NOT NULL, attempted_at TEXT NOT NULL,
+    FOREIGN KEY(record_id) REFERENCES records(id)
+  )`);
 
   const rowToRecord = row => row && ({
     id: row.id, kind: row.kind, expression: row.expression,
     meaning: row.meaning, usageRule: row.usage_rule, example: row.example,
+    pronunciationTarget: row.pronunciation_target ?? null,
+    usageDueAt: row.usage_due_at ?? null,
+    pronunciationDueAt: row.pronunciation_due_at ?? null,
     createdAt: row.created_at, updatedAt: row.updated_at
   });
 
@@ -45,13 +67,42 @@ export function openStore(dbPath) {
       const now = new Date().toISOString();
       const id = randomUUID();
       db.prepare(`INSERT OR IGNORE INTO records
-        (id, request_id, kind, expression, meaning, usage_rule, example, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, requestId, ...fields.map(field => input[field].trim()), now, now);
+        (id, request_id, kind, expression, meaning, usage_rule, example, pronunciation_target, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, requestId, ...fields.map(field => input[field].trim()), input.pronunciationTarget?.trim() || null, now, now);
       return rowToRecord(db.prepare('SELECT * FROM records WHERE request_id = ?').get(requestId));
     },
     getRecord(id) { return rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id)) ?? null; },
     listRecords() { return db.prepare('SELECT * FROM records ORDER BY created_at DESC, id DESC').all().map(rowToRecord); },
+    recordAttempt(id, dimension, outcome, at) {
+      if (!['usage', 'pronunciation'].includes(dimension)) throw new TypeError('invalid dimension');
+      const dueAt = nextDueAt(outcome, at);
+      const record = db.prepare('SELECT * FROM records WHERE id = ?').get(id);
+      if (!record) throw new RangeError('record not found');
+      if (dimension === 'pronunciation' && !record.pronunciation_target) throw new TypeError('no pronunciation target');
+      const attemptedAt = new Date(at).toISOString();
+      db.exec('BEGIN');
+      try {
+        db.prepare(`INSERT INTO attempts (id, record_id, dimension, outcome, attempted_at) VALUES (?, ?, ?, ?, ?)`)
+          .run(randomUUID(), id, dimension, outcome, attemptedAt);
+        if (dueAt) {
+          const column = dimension === 'usage' ? 'usage_due_at' : 'pronunciation_due_at';
+          db.prepare(`UPDATE records SET ${column} = ?, updated_at = ? WHERE id = ?`).run(dueAt, attemptedAt, id);
+        }
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+      return rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id));
+    },
+    listDue(at, limit) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError('limit must be 1–100');
+      const now = new Date(at);
+      if (Number.isNaN(now.getTime())) throw new TypeError('invalid time');
+      return db.prepare(`SELECT * FROM records WHERE
+        usage_due_at IS NULL OR usage_due_at <= ? OR
+        (pronunciation_target IS NOT NULL AND (pronunciation_due_at IS NULL OR pronunciation_due_at <= ?))
+        ORDER BY COALESCE(usage_due_at, created_at) ASC, id ASC LIMIT ?`)
+        .all(now.toISOString(), now.toISOString(), limit).map(rowToRecord);
+    },
     close() { db.close(); }
   };
 }
