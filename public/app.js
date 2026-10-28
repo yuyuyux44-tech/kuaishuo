@@ -1,3 +1,5 @@
+import { createRecordSaver } from './save-record.js';
+
 const items = document.querySelector('#items');
 const status = document.querySelector('#status');
 let view = 'today';
@@ -45,8 +47,10 @@ async function refresh() {
     }
     if (!records.length) addText(items, 'p', view === 'due' ? '目前没有待复习内容。' : '这里还没有记录。');
     else records.forEach(showRecord);
+    return true;
   } catch (error) {
     status.textContent = `读取失败：${error.message}`;
+    return false;
   }
 }
 
@@ -56,22 +60,22 @@ document.querySelectorAll('[data-view]').forEach(button => button.addEventListen
   refresh();
 }));
 
+const saver = createRecordSaver({
+  createKey: () => crypto.randomUUID(),
+  post: (input, key) => getJson('/api/records', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key },
+    body: JSON.stringify(input)
+  }),
+  refresh,
+  setStatus: text => { status.textContent = text; }
+});
+
 document.querySelector('#record-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
   const input = Object.fromEntries(new FormData(form));
-  try {
-    await getJson('/api/records', {
-      method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
-      body: JSON.stringify(input)
-    });
-    status.textContent = '已保存。';
-    form.reset();
-    await refresh();
-    status.textContent = '已保存。';
-  } catch (error) {
-    status.textContent = `保存失败：${error.message}`;
-  }
+  if (await saver.save(input)) form.reset();
 });
 
 refresh();
+

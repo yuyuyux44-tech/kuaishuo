@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { openStore } from '../src/learning-records.js';
-import { createServer } from '../src/server.js';
+import { createServer, readJson } from '../src/server.js';
 
 async function withServer(run) {
   const dir = mkdtempSync(join(tmpdir(), 'speaking-coach-api-'));
@@ -78,3 +79,12 @@ test('root serves a notebook page', () => withServer(async base => {
   assert.equal(response.status, 200);
   assert.match(await response.text(), /口语学习记录本/);
 }));
+
+test('JSON reader preserves Chinese characters split across byte chunks', async () => {
+  const bytes = Buffer.from(JSON.stringify({ expression: '一杯咖啡' }));
+  const split = bytes.indexOf(Buffer.from('咖')) + 1;
+  const req = Readable.from([bytes.subarray(0, split), bytes.subarray(split)]);
+  req.headers = { 'content-type': 'application/json' };
+  const parsed = await readJson(req);
+  assert.equal(parsed.expression, '一杯咖啡');
+});

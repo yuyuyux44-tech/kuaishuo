@@ -4,21 +4,24 @@ import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/save-record.js': ['save-record.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
 
 function json(res, status, data) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(data));
 }
 
-async function readJson(req) {
+export async function readJson(req) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new TypeError('JSON content-type required');
-  let body = '';
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 20_000) throw new TypeError('request too large');
+    size += chunk.length;
+    if (size > 20_000) throw new TypeError('request too large');
+    chunks.push(chunk);
   }
-  try { return JSON.parse(body); } catch { throw new TypeError('invalid JSON'); }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw new TypeError('invalid JSON'); }
 }
 
 export function createServer(store) {
