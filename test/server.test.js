@@ -5,17 +5,36 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { openStore } from '../src/learning-records.js';
-import { createServer, readJson } from '../src/server.js';
+import { createRequestHandler, readJson } from '../src/server.js';
+
+function createInProcessRequest(handler) {
+  return (path, options = {}) => new Promise((resolve, reject) => {
+    const req = Readable.from(options.body ? [Buffer.from(options.body)] : []);
+    req.method = options.method ?? 'GET';
+    req.url = path;
+    req.headers = Object.fromEntries(
+      Object.entries(options.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value])
+    );
+    let status = 200;
+    const chunks = [];
+    const res = {
+      writeHead(code) { status = code; },
+      end(chunk) {
+        if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const body = Buffer.concat(chunks).toString('utf8');
+        resolve({ status, json: async () => JSON.parse(body), text: async () => body });
+      }
+    };
+    Promise.resolve(handler(req, res)).catch(reject);
+  });
+}
 
 async function withServer(run) {
   const dir = mkdtempSync(join(tmpdir(), 'speaking-coach-api-'));
   const store = openStore(join(dir, 'records.sqlite'));
-  const server = createServer(store);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  try { await run(base); }
+  const request = createInProcessRequest(createRequestHandler(store));
+  try { await run(request); }
   finally {
-    await new Promise(resolve => server.close(resolve));
     store.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -27,55 +46,103 @@ const record = {
   pronunciationTarget: 'want to → wanna', source: 'manual'
 };
 
-test('API saves one record and lists it for the notebook', () => withServer(async base => {
-  const saved = await fetch(`${base}/api/records`, {
+test('API saves one record and lists it for the notebook', () => withServer(async request => {
+  const saved = await request('/api/records', {
     method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'once-1' },
     body: JSON.stringify(record)
   });
   assert.equal(saved.status, 201);
   const body = await saved.json();
   assert.equal(body.expression, record.expression);
-  const list = await (await fetch(`${base}/api/records`)).json();
+  const list = await (await request('/api/records')).json();
   assert.equal(list.length, 1);
   assert.equal(list[0].id, body.id);
 }));
 
-test('repeating a save request keeps one record', () => withServer(async base => {
-  const send = () => fetch(`${base}/api/records`, {
+test('repeating a save request keeps one record', () => withServer(async request => {
+  const send = () => request('/api/records', {
     method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'once-1' },
     body: JSON.stringify(record)
   });
   const first = await (await send()).json();
   const second = await (await send()).json();
   assert.equal(first.id, second.id);
-  assert.equal((await (await fetch(`${base}/api/records`)).json()).length, 1);
+  assert.equal((await (await request('/api/records')).json()).length, 1);
 }));
 
-test('invalid input does not create a record', () => withServer(async base => {
-  const response = await fetch(`${base}/api/records`, {
+test('invalid input does not create a record', () => withServer(async request => {
+  const response = await request('/api/records', {
     method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'bad-1' },
     body: JSON.stringify({ ...record, expression: '' })
   });
   assert.equal(response.status, 400);
-  assert.equal((await (await fetch(`${base}/api/records`)).json()).length, 0);
+  assert.equal((await (await request('/api/records')).json()).length, 0);
 }));
 
-test('an attempt updates only the chosen record and makes it due later', () => withServer(async base => {
-  const saved = await (await fetch(`${base}/api/records`, {
+test('API rejects an invalid source without creating a record', () => withServer(async request => {
+  const response = await request('/api/records', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'bad-source' },
+    body: JSON.stringify({ ...record, source: 'automatic' })
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /source/i);
+  assert.equal((await (await request('/api/records')).json()).length, 0);
+}));
+
+test('API records recall without changing conversation', () => withServer(async request => {
+  const saved = await (await request('/api/records', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'recall-record' },
+    body: JSON.stringify(record)
+  })).json();
+  const response = await request('/api/attempts', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: saved.id, dimension: 'recall', outcome: 'independent', at: '2026-10-28T10:00:00.000Z' })
+  });
+  assert.equal(response.status, 200);
+  const updated = await response.json();
+  assert.equal(updated.lastRecallOutcome, 'independent');
+  assert.equal(updated.recallDueAt, '2026-11-04T10:00:00.000Z');
+  assert.equal(updated.lastConversationOutcome, null);
+  assert.equal(updated.conversationDueAt, null);
+}));
+
+test('API records conversation independently', () => withServer(async request => {
+  const saved = await (await request('/api/records', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'conversation-record' },
+    body: JSON.stringify(record)
+  })).json();
+  await request('/api/attempts', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: saved.id, dimension: 'recall', outcome: 'prompted', at: '2026-10-28T10:00:00.000Z' })
+  });
+  const response = await request('/api/attempts', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: saved.id, dimension: 'conversation', outcome: 'flexible', at: '2026-10-28T10:00:00.000Z' })
+  });
+  assert.equal(response.status, 200);
+  const updated = await response.json();
+  assert.equal(updated.lastConversationOutcome, 'flexible');
+  assert.equal(updated.conversationDueAt, '2026-11-11T10:00:00.000Z');
+  assert.equal(updated.lastRecallOutcome, 'prompted');
+  assert.equal(updated.recallDueAt, '2026-10-31T10:00:00.000Z');
+}));
+
+test('an attempt updates only the chosen record and makes it due later', () => withServer(async request => {
+  const saved = await (await request('/api/records', {
     method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'once-1' }, body: JSON.stringify(record)
   })).json();
-  const attempt = await fetch(`${base}/api/attempts`, {
+  const attempt = await request('/api/attempts', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id: saved.id, dimension: 'recall', outcome: 'independent', at: '2026-10-28T10:00:00.000Z' })
   });
   assert.equal(attempt.status, 200);
   assert.equal((await attempt.json()).recallDueAt, '2026-11-04T10:00:00.000Z');
-  const due = await (await fetch(`${base}/api/due?at=2026-11-05T10:00:00.000Z&limit=5`)).json();
+  const due = await (await request('/api/due?at=2026-11-05T10:00:00.000Z&limit=5')).json();
   assert.equal(due.length, 1);
 }));
 
-test('root serves a notebook page', () => withServer(async base => {
-  const response = await fetch(base);
+test('root serves a notebook page', () => withServer(async request => {
+  const response = await request('/');
   assert.equal(response.status, 200);
   assert.match(await response.text(), /口语学习记录本/);
 }));
