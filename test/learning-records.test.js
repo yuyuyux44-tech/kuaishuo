@@ -95,30 +95,86 @@ test('blank expression is rejected without saving', () => withDatabase((path, op
   store.close();
 }));
 
-test('reviewing usage does not mark pronunciation as mastered', () => withDatabase((path, open) => {
+test('recall practice updates only recall state', () => withDatabase((path, open) => {
   const store = open(path);
   const record = store.createRecord({ ...sample, pronunciationTarget: 'want to → wanna' }, 'request-1');
-  store.recordAttempt(record.id, 'usage', 'independent', '2026-10-28T10:00:00.000Z');
-  assert.equal(store.getRecord(record.id).usageDueAt, '2026-11-04T10:00:00.000Z');
-  assert.equal(store.getRecord(record.id).pronunciationDueAt, null);
-  assert.equal(store.getRecord(record.id).pronunciationTarget, 'want to → wanna');
+  const updated = store.recordAttempt(record.id, 'recall', 'independent', '2026-10-28T10:00:00.000Z');
+  assert.equal(updated.recallDueAt, '2026-11-04T10:00:00.000Z');
+  assert.equal(updated.lastRecallOutcome, 'independent');
+  assert.equal(updated.conversationDueAt, null);
+  assert.equal(updated.lastConversationOutcome, null);
+  assert.equal(updated.pronunciationDueAt, null);
+  assert.equal(updated.lastPronunciationOutcome, null);
   store.close();
 }));
 
-test('late review is still due and can be rescheduled from actual attempt', () => withDatabase((path, open) => {
+test('conversation practice updates only conversation state', () => withDatabase((path, open) => {
   const store = open(path);
-  const record = store.createRecord(sample, 'request-1');
-  store.recordAttempt(record.id, 'usage', 'missed', '2026-10-28T10:00:00.000Z');
-  assert.equal(store.listDue('2026-11-05T10:00:00.000Z', 5).length, 1);
-  store.recordAttempt(record.id, 'usage', 'prompted', '2026-11-05T10:00:00.000Z');
-  assert.equal(store.getRecord(record.id).usageDueAt, '2026-11-08T10:00:00.000Z');
+  const record = store.createRecord({ ...sample, pronunciationTarget: 'want to → wanna' }, 'request-1');
+  const updated = store.recordAttempt(record.id, 'conversation', 'flexible', '2026-10-28T10:00:00.000Z');
+  assert.equal(updated.conversationDueAt, '2026-11-11T10:00:00.000Z');
+  assert.equal(updated.lastConversationOutcome, 'flexible');
+  assert.equal(updated.recallDueAt, null);
+  assert.equal(updated.lastRecallOutcome, null);
+  assert.equal(updated.pronunciationDueAt, null);
+  assert.equal(updated.lastPronunciationOutcome, null);
   store.close();
 }));
 
-test('unassessed pronunciation leaves its review state unchanged', () => withDatabase((path, open) => {
+test('unassessed attempt changes no due date or last assessed outcome', () => withDatabase((path, open) => {
   const store = open(path);
   const record = store.createRecord({ ...sample, pronunciationTarget: 'want to → wanna' }, 'request-1');
   store.recordAttempt(record.id, 'pronunciation', 'unassessed', '2026-10-28T10:00:00.000Z');
-  assert.equal(store.getRecord(record.id).pronunciationDueAt, null);
+  const unchanged = store.getRecord(record.id);
+  assert.equal(unchanged.pronunciationDueAt, null);
+  assert.equal(unchanged.lastPronunciationOutcome, null);
+  assert.equal(unchanged.recallDueAt, null);
+  assert.equal(unchanged.lastRecallOutcome, null);
+  assert.equal(unchanged.conversationDueAt, null);
+  assert.equal(unchanged.lastConversationOutcome, null);
+  store.close();
+}));
+
+test('due queue includes either learning stage', () => withDatabase((path, open) => {
+  const store = open(path);
+  const record = store.createRecord(sample, 'either-stage');
+  store.recordAttempt(record.id, 'recall', 'independent', '2026-10-28T10:00:00.000Z');
+  store.recordAttempt(record.id, 'conversation', 'missed', '2026-10-28T10:00:00.000Z');
+  assert.deepEqual(store.listDue('2026-10-30T10:00:00.000Z', 5).map(item => item.id), [record.id]);
+  store.close();
+}));
+
+test('due queue prioritizes the earliest dimension', () => withDatabase((path, open) => {
+  const store = open(path);
+  const later = store.createRecord({ ...sample, expression: 'later' }, 'later');
+  const earlier = store.createRecord({ ...sample, expression: 'earlier' }, 'earlier');
+  store.recordAttempt(later.id, 'recall', 'independent', '2026-10-28T10:00:00.000Z');
+  store.recordAttempt(later.id, 'conversation', 'flexible', '2026-10-28T10:00:00.000Z');
+  store.recordAttempt(earlier.id, 'recall', 'flexible', '2026-10-28T10:00:00.000Z');
+  store.recordAttempt(earlier.id, 'conversation', 'prompted', '2026-10-28T10:00:00.000Z');
+  assert.deepEqual(
+    store.listDue('2026-11-12T10:00:00.000Z', 2).map(item => item.id),
+    [earlier.id, later.id]
+  );
+  store.close();
+}));
+
+test('pronunciation due time participates in due queue ordering', () => withDatabase((path, open) => {
+  const store = open(path);
+  const conversationFirst = store.createRecord({ ...sample, expression: 'conversation first' }, 'conversation-first');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  const pronunciationFirst = store.createRecord(
+    { ...sample, expression: 'pronunciation first', pronunciationTarget: 'want to → wanna' },
+    'pronunciation-first'
+  );
+  for (const dimension of ['recall', 'conversation']) {
+    store.recordAttempt(pronunciationFirst.id, dimension, 'flexible', '2026-10-28T10:00:00.000Z');
+    store.recordAttempt(conversationFirst.id, dimension, 'prompted', '2026-10-28T10:00:00.000Z');
+  }
+  store.recordAttempt(pronunciationFirst.id, 'pronunciation', 'missed', '2026-10-28T10:00:00.000Z');
+  assert.deepEqual(
+    store.listDue('2026-11-12T10:00:00.000Z', 1).map(item => item.id),
+    [pronunciationFirst.id]
+  );
   store.close();
 }));

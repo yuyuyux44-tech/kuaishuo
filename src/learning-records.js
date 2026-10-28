@@ -64,7 +64,6 @@ export function openStore(dbPath) {
     pronunciationTarget: row.pronunciation_target ?? null,
     source: row.source, ownerId: row.owner_id,
     recallDueAt: row.recall_due_at ?? null,
-    usageDueAt: row.usage_due_at ?? null,
     conversationDueAt: row.conversation_due_at ?? null,
     pronunciationDueAt: row.pronunciation_due_at ?? null,
     lastRecallOutcome: row.last_recall_outcome ?? null,
@@ -90,7 +89,12 @@ export function openStore(dbPath) {
     getRecord(id) { return rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id)) ?? null; },
     listRecords() { return db.prepare('SELECT * FROM records ORDER BY created_at DESC, id DESC').all().map(rowToRecord); },
     recordAttempt(id, dimension, outcome, at) {
-      if (!['usage', 'pronunciation'].includes(dimension)) throw new TypeError('invalid dimension');
+      const columns = {
+        recall: ['recall_due_at', 'last_recall_outcome'],
+        conversation: ['conversation_due_at', 'last_conversation_outcome'],
+        pronunciation: ['pronunciation_due_at', 'last_pronunciation_outcome']
+      };
+      if (!Object.hasOwn(columns, dimension)) throw new TypeError('invalid dimension');
       const dueAt = nextDueAt(outcome, at);
       const record = db.prepare('SELECT * FROM records WHERE id = ?').get(id);
       if (!record) throw new RangeError('record not found');
@@ -101,8 +105,9 @@ export function openStore(dbPath) {
         db.prepare(`INSERT INTO attempts (id, record_id, dimension, outcome, attempted_at) VALUES (?, ?, ?, ?, ?)`)
           .run(randomUUID(), id, dimension, outcome, attemptedAt);
         if (dueAt) {
-          const column = dimension === 'usage' ? 'usage_due_at' : 'pronunciation_due_at';
-          db.prepare(`UPDATE records SET ${column} = ?, updated_at = ? WHERE id = ?`).run(dueAt, attemptedAt, id);
+          const [dueColumn, outcomeColumn] = columns[dimension];
+          db.prepare(`UPDATE records SET ${dueColumn} = ?, ${outcomeColumn} = ?, updated_at = ? WHERE id = ?`)
+            .run(dueAt, outcome, attemptedAt, id);
         }
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -113,10 +118,17 @@ export function openStore(dbPath) {
       const now = new Date(at);
       if (Number.isNaN(now.getTime())) throw new TypeError('invalid time');
       return db.prepare(`SELECT * FROM records WHERE
-        usage_due_at IS NULL OR usage_due_at <= ? OR
+        recall_due_at IS NULL OR recall_due_at <= ? OR
+        conversation_due_at IS NULL OR conversation_due_at <= ? OR
         (pronunciation_target IS NOT NULL AND (pronunciation_due_at IS NULL OR pronunciation_due_at <= ?))
-        ORDER BY COALESCE(usage_due_at, created_at) ASC, id ASC LIMIT ?`)
-        .all(now.toISOString(), now.toISOString(), limit).map(rowToRecord);
+        ORDER BY MIN(
+          COALESCE(recall_due_at, created_at),
+          COALESCE(conversation_due_at, created_at),
+          CASE WHEN pronunciation_target IS NOT NULL
+            THEN COALESCE(pronunciation_due_at, created_at)
+            ELSE '9999-12-31T23:59:59.999Z' END
+        ) ASC, id ASC LIMIT ?`)
+        .all(now.toISOString(), now.toISOString(), now.toISOString(), limit).map(rowToRecord);
     },
     close() { db.close(); }
   };

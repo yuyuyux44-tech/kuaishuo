@@ -66,10 +66,10 @@ test('an attempt updates only the chosen record and makes it due later', () => w
   })).json();
   const attempt = await fetch(`${base}/api/attempts`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: saved.id, dimension: 'usage', outcome: 'independent', at: '2026-10-28T10:00:00.000Z' })
+    body: JSON.stringify({ id: saved.id, dimension: 'recall', outcome: 'independent', at: '2026-10-28T10:00:00.000Z' })
   });
   assert.equal(attempt.status, 200);
-  assert.equal((await attempt.json()).usageDueAt, '2026-11-04T10:00:00.000Z');
+  assert.equal((await attempt.json()).recallDueAt, '2026-11-04T10:00:00.000Z');
   const due = await (await fetch(`${base}/api/due?at=2026-11-05T10:00:00.000Z&limit=5`)).json();
   assert.equal(due.length, 1);
 }));
