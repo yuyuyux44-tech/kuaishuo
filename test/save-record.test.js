@@ -6,7 +6,10 @@ import { join } from 'node:path';
 import { openStore } from '../src/learning-records.js';
 import { createRecordSaver } from '../public/save-record.js';
 
-const sample = { kind: 'chunk', expression: 'a cup of coffee', meaning: '一杯咖啡', usageRule: '暂无', example: 'I had a cup of coffee.' };
+const sample = {
+  kind: 'chunk', expression: 'a cup of coffee', meaning: '一杯咖啡',
+  usageRule: '暂无', example: 'I had a cup of coffee.', source: 'manual'
+};
 
 test('retry after lost response reuses the save key and creates one record', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'save-record-'));

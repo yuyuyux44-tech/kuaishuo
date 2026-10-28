@@ -24,7 +24,7 @@ async function withServer(run) {
 const record = {
   kind: 'pattern', expression: 'want to + verb', meaning: '想要做某事',
   usageRule: 'to 后接动词原形', example: 'I want to go home.',
-  pronunciationTarget: 'want to → wanna'
+  pronunciationTarget: 'want to → wanna', source: 'manual'
 };
 
 test('API saves one record and lists it for the notebook', () => withServer(async base => {

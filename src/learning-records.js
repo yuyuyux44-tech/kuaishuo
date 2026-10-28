@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { nextDueAt } from './review-schedule.js';
 
 const fields = ['kind', 'expression', 'meaning', 'usageRule', 'example'];
+const sources = new Set(['manual', 'voice_explicit', 'voice_suggested']);
 
 function validateRecord(input, requestId) {
   if (!input || typeof input !== 'object') throw new TypeError('record must be an object');
   if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 128) {
     throw new TypeError('requestId must be 1–128 characters');
   }
+  if (!sources.has(input.source)) throw new TypeError('invalid source');
   for (const field of fields) {
     if (typeof input[field] !== 'string' || !input[field].trim() || input[field].length > 2000) {
       throw new TypeError(`${field} must be 1–2000 characters`);
@@ -40,10 +42,16 @@ export function openStore(dbPath) {
   `);
   const existingColumns = new Set(db.prepare('PRAGMA table_info(records)').all().map(row => row.name));
   for (const [column, type] of [
-    ['pronunciation_target', 'TEXT'], ['usage_due_at', 'TEXT'], ['pronunciation_due_at', 'TEXT']
+    ['pronunciation_target', 'TEXT'], ['usage_due_at', 'TEXT'], ['pronunciation_due_at', 'TEXT'],
+    ['source', "TEXT NOT NULL DEFAULT 'manual'"], ['owner_id', "TEXT NOT NULL DEFAULT 'owner'"],
+    ['recall_due_at', 'TEXT'], ['conversation_due_at', 'TEXT'],
+    ['last_recall_outcome', 'TEXT'], ['last_conversation_outcome', 'TEXT'],
+    ['last_pronunciation_outcome', 'TEXT']
   ]) {
     if (!existingColumns.has(column)) db.exec(`ALTER TABLE records ADD COLUMN ${column} ${type}`);
   }
+  db.exec(`UPDATE records SET recall_due_at = usage_due_at
+    WHERE recall_due_at IS NULL AND usage_due_at IS NOT NULL`);
   db.exec(`CREATE TABLE IF NOT EXISTS attempts (
     id TEXT PRIMARY KEY, record_id TEXT NOT NULL, dimension TEXT NOT NULL,
     outcome TEXT NOT NULL, attempted_at TEXT NOT NULL,
@@ -54,8 +62,14 @@ export function openStore(dbPath) {
     id: row.id, kind: row.kind, expression: row.expression,
     meaning: row.meaning, usageRule: row.usage_rule, example: row.example,
     pronunciationTarget: row.pronunciation_target ?? null,
+    source: row.source, ownerId: row.owner_id,
+    recallDueAt: row.recall_due_at ?? null,
     usageDueAt: row.usage_due_at ?? null,
+    conversationDueAt: row.conversation_due_at ?? null,
     pronunciationDueAt: row.pronunciation_due_at ?? null,
+    lastRecallOutcome: row.last_recall_outcome ?? null,
+    lastConversationOutcome: row.last_conversation_outcome ?? null,
+    lastPronunciationOutcome: row.last_pronunciation_outcome ?? null,
     createdAt: row.created_at, updatedAt: row.updated_at
   });
 
@@ -67,9 +81,10 @@ export function openStore(dbPath) {
       const now = new Date().toISOString();
       const id = randomUUID();
       db.prepare(`INSERT OR IGNORE INTO records
-        (id, request_id, kind, expression, meaning, usage_rule, example, pronunciation_target, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, requestId, ...fields.map(field => input[field].trim()), input.pronunciationTarget?.trim() || null, now, now);
+        (id, request_id, kind, expression, meaning, usage_rule, example, pronunciation_target, source, owner_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, requestId, ...fields.map(field => input[field].trim()), input.pronunciationTarget?.trim() || null,
+          input.source, 'owner', now, now);
       return rowToRecord(db.prepare('SELECT * FROM records WHERE request_id = ?').get(requestId));
     },
     getRecord(id) { return rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id)) ?? null; },
