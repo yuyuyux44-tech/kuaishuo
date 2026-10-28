@@ -1,4 +1,5 @@
-import { createRecordSaver } from './save-record.js';
+import { createManualRecordInput, createRecordSaver } from './save-record.js';
+import { practiceStateLabel, sourceLabel } from './record-presentation.js';
 
 const items = document.querySelector('#items');
 const status = document.querySelector('#status');
@@ -24,14 +25,19 @@ function showRecord(record) {
   card.className = 'card';
   addText(card, 'h2', record.expression);
   addText(card, 'span', record.kind === 'pattern' ? '表达模板' : record.kind === 'word' ? '单词' : '词块', 'badge');
+  addText(card, 'span', sourceLabel(record.source), 'badge');
   if (record.pronunciationTarget) addText(card, 'span', '有发音练习点', 'badge');
   addText(card, 'p', record.meaning);
   const detail = document.createElement('details');
   addText(detail, 'summary', '查看用法与练习');
   addText(detail, 'p', `用法：${record.usageRule}`);
   addText(detail, 'p', `例句：${record.example}`);
-  if (record.pronunciationTarget) addText(detail, 'p', `发音练习：${record.pronunciationTarget}`);
-  addText(detail, 'p', `下次用法复习：${record.usageDueAt ? new Date(record.usageDueAt).toLocaleDateString('zh-CN') : '尚未练习'}`, 'meta');
+  addText(detail, 'p', `单独复现：${practiceStateLabel(record.lastRecallOutcome, record.recallDueAt)}`, 'meta');
+  addText(detail, 'p', `对话运用：${practiceStateLabel(record.lastConversationOutcome, record.conversationDueAt)}`, 'meta');
+  if (record.pronunciationTarget) {
+    addText(detail, 'p', `发音练习：${record.pronunciationTarget}`);
+    addText(detail, 'p', `发音状态：${practiceStateLabel(record.lastPronunciationOutcome, record.pronunciationDueAt)}`, 'meta');
+  }
   card.append(detail);
   items.append(card);
 }
@@ -73,7 +79,7 @@ const saver = createRecordSaver({
 document.querySelector('#record-form').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
-  const input = Object.fromEntries(new FormData(form));
+  const input = createManualRecordInput(Object.fromEntries(new FormData(form)));
   if (await saver.save(input)) form.reset();
 });
 

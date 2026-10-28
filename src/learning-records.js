@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { nextDueAt } from './review-schedule.js';
 
 const fields = ['kind', 'expression', 'meaning', 'usageRule', 'example'];
+const sources = new Set(['manual', 'voice_explicit', 'voice_suggested']);
 
 function validateRecord(input, requestId) {
   if (!input || typeof input !== 'object') throw new TypeError('record must be an object');
   if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 128) {
     throw new TypeError('requestId must be 1–128 characters');
   }
+  if (!sources.has(input.source)) throw new TypeError('invalid source');
   for (const field of fields) {
     if (typeof input[field] !== 'string' || !input[field].trim() || input[field].length > 2000) {
       throw new TypeError(`${field} must be 1–2000 characters`);
@@ -40,10 +42,16 @@ export function openStore(dbPath) {
   `);
   const existingColumns = new Set(db.prepare('PRAGMA table_info(records)').all().map(row => row.name));
   for (const [column, type] of [
-    ['pronunciation_target', 'TEXT'], ['usage_due_at', 'TEXT'], ['pronunciation_due_at', 'TEXT']
+    ['pronunciation_target', 'TEXT'], ['usage_due_at', 'TEXT'], ['pronunciation_due_at', 'TEXT'],
+    ['source', "TEXT NOT NULL DEFAULT 'manual'"], ['owner_id', "TEXT NOT NULL DEFAULT 'owner'"],
+    ['recall_due_at', 'TEXT'], ['conversation_due_at', 'TEXT'],
+    ['last_recall_outcome', 'TEXT'], ['last_conversation_outcome', 'TEXT'],
+    ['last_pronunciation_outcome', 'TEXT']
   ]) {
     if (!existingColumns.has(column)) db.exec(`ALTER TABLE records ADD COLUMN ${column} ${type}`);
   }
+  db.exec(`UPDATE records SET recall_due_at = usage_due_at
+    WHERE recall_due_at IS NULL AND usage_due_at IS NOT NULL`);
   db.exec(`CREATE TABLE IF NOT EXISTS attempts (
     id TEXT PRIMARY KEY, record_id TEXT NOT NULL, dimension TEXT NOT NULL,
     outcome TEXT NOT NULL, attempted_at TEXT NOT NULL,
@@ -54,8 +62,13 @@ export function openStore(dbPath) {
     id: row.id, kind: row.kind, expression: row.expression,
     meaning: row.meaning, usageRule: row.usage_rule, example: row.example,
     pronunciationTarget: row.pronunciation_target ?? null,
-    usageDueAt: row.usage_due_at ?? null,
+    source: row.source, ownerId: row.owner_id,
+    recallDueAt: row.recall_due_at ?? null,
+    conversationDueAt: row.conversation_due_at ?? null,
     pronunciationDueAt: row.pronunciation_due_at ?? null,
+    lastRecallOutcome: row.last_recall_outcome ?? null,
+    lastConversationOutcome: row.last_conversation_outcome ?? null,
+    lastPronunciationOutcome: row.last_pronunciation_outcome ?? null,
     createdAt: row.created_at, updatedAt: row.updated_at
   });
 
@@ -67,15 +80,21 @@ export function openStore(dbPath) {
       const now = new Date().toISOString();
       const id = randomUUID();
       db.prepare(`INSERT OR IGNORE INTO records
-        (id, request_id, kind, expression, meaning, usage_rule, example, pronunciation_target, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, requestId, ...fields.map(field => input[field].trim()), input.pronunciationTarget?.trim() || null, now, now);
+        (id, request_id, kind, expression, meaning, usage_rule, example, pronunciation_target, source, owner_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, requestId, ...fields.map(field => input[field].trim()), input.pronunciationTarget?.trim() || null,
+          input.source, 'owner', now, now);
       return rowToRecord(db.prepare('SELECT * FROM records WHERE request_id = ?').get(requestId));
     },
     getRecord(id) { return rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id)) ?? null; },
     listRecords() { return db.prepare('SELECT * FROM records ORDER BY created_at DESC, id DESC').all().map(rowToRecord); },
     recordAttempt(id, dimension, outcome, at) {
-      if (!['usage', 'pronunciation'].includes(dimension)) throw new TypeError('invalid dimension');
+      const columns = {
+        recall: ['recall_due_at', 'last_recall_outcome'],
+        conversation: ['conversation_due_at', 'last_conversation_outcome'],
+        pronunciation: ['pronunciation_due_at', 'last_pronunciation_outcome']
+      };
+      if (!Object.hasOwn(columns, dimension)) throw new TypeError('invalid dimension');
       const dueAt = nextDueAt(outcome, at);
       const record = db.prepare('SELECT * FROM records WHERE id = ?').get(id);
       if (!record) throw new RangeError('record not found');
@@ -86,8 +105,9 @@ export function openStore(dbPath) {
         db.prepare(`INSERT INTO attempts (id, record_id, dimension, outcome, attempted_at) VALUES (?, ?, ?, ?, ?)`)
           .run(randomUUID(), id, dimension, outcome, attemptedAt);
         if (dueAt) {
-          const column = dimension === 'usage' ? 'usage_due_at' : 'pronunciation_due_at';
-          db.prepare(`UPDATE records SET ${column} = ?, updated_at = ? WHERE id = ?`).run(dueAt, attemptedAt, id);
+          const [dueColumn, outcomeColumn] = columns[dimension];
+          db.prepare(`UPDATE records SET ${dueColumn} = ?, ${outcomeColumn} = ?, updated_at = ? WHERE id = ?`)
+            .run(dueAt, outcome, attemptedAt, id);
         }
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -98,10 +118,17 @@ export function openStore(dbPath) {
       const now = new Date(at);
       if (Number.isNaN(now.getTime())) throw new TypeError('invalid time');
       return db.prepare(`SELECT * FROM records WHERE
-        usage_due_at IS NULL OR usage_due_at <= ? OR
+        recall_due_at IS NULL OR recall_due_at <= ? OR
+        conversation_due_at IS NULL OR conversation_due_at <= ? OR
         (pronunciation_target IS NOT NULL AND (pronunciation_due_at IS NULL OR pronunciation_due_at <= ?))
-        ORDER BY COALESCE(usage_due_at, created_at) ASC, id ASC LIMIT ?`)
-        .all(now.toISOString(), now.toISOString(), limit).map(rowToRecord);
+        ORDER BY MIN(
+          COALESCE(recall_due_at, created_at),
+          COALESCE(conversation_due_at, created_at),
+          CASE WHEN pronunciation_target IS NOT NULL
+            THEN COALESCE(pronunciation_due_at, created_at)
+            ELSE '9999-12-31T23:59:59.999Z' END
+        ) ASC, id ASC LIMIT ?`)
+        .all(now.toISOString(), now.toISOString(), now.toISOString(), limit).map(rowToRecord);
     },
     close() { db.close(); }
   };

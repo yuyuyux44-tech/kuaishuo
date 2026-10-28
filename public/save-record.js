@@ -1,3 +1,7 @@
+export function createManualRecordInput(entries) {
+  return { ...entries, source: 'manual' };
+}
+
 export function createRecordSaver({ createKey, post, refresh, setStatus }) {
   let pendingKey = null;
   let inFlight = false;

@@ -4,7 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/save-record.js': ['save-record.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+const assets = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/save-record.js': ['save-record.js', 'text/javascript; charset=utf-8'],
+  '/record-presentation.js': ['record-presentation.js', 'text/javascript; charset=utf-8'],
+  '/style.css': ['style.css', 'text/css; charset=utf-8']
+};
 
 function json(res, status, data) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -24,8 +30,8 @@ export async function readJson(req) {
   catch { throw new TypeError('invalid JSON'); }
 }
 
-export function createServer(store) {
-  return nodeCreateServer(async (req, res) => {
+export function createRequestHandler(store) {
+  return async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/api/records') return json(res, 200, store.listRecords());
@@ -53,5 +59,9 @@ export function createServer(store) {
       const status = error instanceof RangeError ? 404 : error instanceof TypeError || error instanceof SyntaxError ? 400 : 500;
       return json(res, status, { error: status === 500 ? '数据读取或保存失败，请稍后重试' : error.message });
     }
-  });
+  };
+}
+
+export function createServer(store) {
+  return nodeCreateServer(createRequestHandler(store));
 }
