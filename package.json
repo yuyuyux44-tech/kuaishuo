@@ -3,6 +3,6 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": { "test": "node --test" },
+  "scripts": { "test": "node --test", "start": "node src/start.js" },
   "engines": { "node": ">=26" }
 }

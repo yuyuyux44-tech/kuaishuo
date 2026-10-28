@@ -1,0 +1,54 @@
+import { createServer as nodeCreateServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
+
+const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const assets = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+
+function json(res, status, data) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+
+async function readJson(req) {
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new TypeError('JSON content-type required');
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 20_000) throw new TypeError('request too large');
+  }
+  try { return JSON.parse(body); } catch { throw new TypeError('invalid JSON'); }
+}
+
+export function createServer(store) {
+  return nodeCreateServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      if (req.method === 'GET' && url.pathname === '/api/records') return json(res, 200, store.listRecords());
+      if (req.method === 'GET' && url.pathname === '/api/due') {
+        const limit = Number(url.searchParams.get('limit') ?? 5);
+        return json(res, 200, store.listDue(url.searchParams.get('at') ?? new Date().toISOString(), limit));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/records') {
+        const input = await readJson(req);
+        const requestId = req.headers['idempotency-key'];
+        return json(res, 201, store.createRecord(input, requestId));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/attempts') {
+        const input = await readJson(req);
+        return json(res, 200, store.recordAttempt(input.id, input.dimension, input.outcome, input.at ?? new Date().toISOString()));
+      }
+      if (req.method === 'GET' && assets[url.pathname]) {
+        const [name, type] = assets[url.pathname];
+        const bytes = await readFile(join(publicDir, name));
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+        return res.end(bytes);
+      }
+      return json(res, 404, { error: 'not found' });
+    } catch (error) {
+      const status = error instanceof RangeError ? 404 : error instanceof TypeError || error instanceof SyntaxError ? 400 : 500;
+      return json(res, status, { error: status === 500 ? '数据读取或保存失败，请稍后重试' : error.message });
+    }
+  });
+}
