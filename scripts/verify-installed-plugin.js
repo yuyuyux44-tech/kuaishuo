@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { createServer } from '../src/server.js';
@@ -17,14 +17,18 @@ const client = new Client({ name: 'installed-plugin-verifier', version: '0.1.0' 
 try {
   await new Promise(resolveListen => api.listen(0, '127.0.0.1', resolveListen));
   const { port } = api.address();
+  const configPath = join(directory, 'config.json');
+  writeFileSync(configPath, JSON.stringify({
+    apiUrl: `http://127.0.0.1:${port}`,
+    apiToken: 'installed-test-token'
+  }));
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [entry],
     cwd: process.cwd(),
     env: {
       ...getDefaultEnvironment(),
-      SPEAKING_COACH_API_URL: `http://127.0.0.1:${port}`,
-      SPEAKING_COACH_API_TOKEN: 'installed-test-token'
+      SPEAKING_COACH_CONFIG_PATH: configPath
     },
     stderr: 'pipe'
   });

@@ -19,6 +19,7 @@ npm install
 npm run build:plugin
 npm test
 node scripts/validate-plugin.js
+node scripts/configure-local-plugin.js
 ```
 
 运行学习记录本：
@@ -33,7 +34,9 @@ npm start
 
 本地插件使用 `stdio` 启动电脑上的进程，因此不能直接供 ChatGPT 手机端 Live 使用。手机端需要下一阶段把同一后端和 MCP 服务部署到阿里云，通过域名、HTTPS、身份验证和备份对外提供远程连接。那是部署阶段，不是本地版已经具备的能力。
 
-项目开源后，其他使用者应自行部署后端并保存自己的学习数据；不会共用项目发起人的阿里云服务器。真实数据库位于 `data/`，令牌由环境变量提供，二者都不得提交到 Git。
+`configure-local-plugin.js` 会在当前用户目录的 `.speaking-coach/config.json` 中生成个人令牌，后端与已安装插件读取同一份配置；令牌不会打印，也不会进入插件包或 Git。环境变量仍可用于临时覆盖。
+
+项目开源后，其他使用者应自行部署后端并保存自己的学习数据；不会共用项目发起人的阿里云服务器。真实数据库位于 `data/`，个人配置位于用户目录，二者都不得提交到 Git。
 
 “手动添加表达”是本地演示入口。它不代表 ChatGPT 已经自动保存；复习结果目前由数据接口接收，后续会接上陪练流程。真实学习数据写在 `data/`，不会进入 Git。密钥也不应提交到 Git。
 

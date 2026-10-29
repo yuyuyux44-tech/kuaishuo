@@ -23588,6 +23588,33 @@ function createApiClient({ baseUrl, token, fetchImpl = fetch }) {
   };
 }
 
+// plugin/speaking-chunks/server/runtime-config.js
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+function defaultConfigPath() {
+  return join(homedir(), ".speaking-coach", "config.json");
+}
+function readPersonalConfig(configPath) {
+  try {
+    return JSON.parse(readFileSync(configPath, "utf8"));
+  } catch (error2) {
+    if (error2?.code === "ENOENT") return {};
+    throw new Error(`cannot read speaking coach config: ${error2.message}`);
+  }
+}
+function loadRuntimeConfig({ env = process.env, configPath = env.SPEAKING_COACH_CONFIG_PATH || defaultConfigPath() } = {}) {
+  const saved = readPersonalConfig(configPath);
+  const apiUrl = env.SPEAKING_COACH_API_URL || saved.apiUrl || "http://127.0.0.1:8787";
+  const apiToken = env.SPEAKING_COACH_API_TOKEN || saved.apiToken || void 0;
+  const parsed = new URL(apiUrl);
+  if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("speaking coach apiUrl must use http or https");
+  if (apiToken !== void 0 && (typeof apiToken !== "string" || !apiToken.trim())) {
+    throw new Error("speaking coach apiToken must be a non-empty string");
+  }
+  return { apiUrl: parsed.toString().replace(/\/$/, ""), apiToken };
+}
+
 // plugin/speaking-chunks/server/tools.js
 var voiceSources = /* @__PURE__ */ new Set(["voice_explicit", "voice_suggested"]);
 async function getDueItems(input = {}, client) {
@@ -23650,9 +23677,10 @@ function createSpeakingChunksServer(apiClient) {
   return server;
 }
 async function runStdio() {
+  const config2 = loadRuntimeConfig();
   const apiClient = createApiClient({
-    baseUrl: process.env.SPEAKING_COACH_API_URL ?? "http://127.0.0.1:8787",
-    token: process.env.SPEAKING_COACH_API_TOKEN
+    baseUrl: config2.apiUrl,
+    token: config2.apiToken
   });
   const server = createSpeakingChunksServer(apiClient);
   await server.connect(new StdioServerTransport());

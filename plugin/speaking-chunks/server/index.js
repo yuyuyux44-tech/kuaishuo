@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import * as z from 'zod/v4';
 import { createApiClient } from './api-client.js';
+import { loadRuntimeConfig } from './runtime-config.js';
 import { getDueItems, saveExpression } from './tools.js';
 
 function success(data) {
@@ -51,9 +52,10 @@ export function createSpeakingChunksServer(apiClient) {
 }
 
 export async function runStdio() {
+  const config = loadRuntimeConfig();
   const apiClient = createApiClient({
-    baseUrl: process.env.SPEAKING_COACH_API_URL ?? 'http://127.0.0.1:8787',
-    token: process.env.SPEAKING_COACH_API_TOKEN
+    baseUrl: config.apiUrl,
+    token: config.apiToken
   });
   const server = createSpeakingChunksServer(apiClient);
   await server.connect(new StdioServerTransport());

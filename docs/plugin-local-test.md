@@ -10,27 +10,24 @@
 npm install
 npm run build:plugin
 node scripts/validate-plugin.js
+node scripts/configure-local-plugin.js
 ```
 
 `build:plugin` 会生成 `plugin/speaking-chunks/dist/index.js`。这是包含运行依赖的独立 MCP 文件；安装用户不需要在插件缓存中再次执行 `npm install`。
 
+最后一条命令会在你的用户目录创建 `.speaking-coach/config.json`，自动生成随机令牌。令牌不会显示在终端，也不会写入项目或插件包。后端与安装后的插件都会读取这份个人配置，因此不依赖桌面应用继承某个 PowerShell 窗口的临时变量。
+
 ## 2. 启动个人后端
 
-为个人后端设置一个随机长令牌，不要把真实令牌写进代码或 Git：
+配置完成后直接启动：
 
 ```powershell
-$env:SPEAKING_COACH_API_TOKEN = "仅供你自己保存的随机长令牌"
 npm start
 ```
 
-本地默认地址是 `http://127.0.0.1:8787`。本地插件进程需要取得同样的两个环境变量：
+本地默认地址是 `http://127.0.0.1:8787`。
 
-```text
-SPEAKING_COACH_API_URL=http://127.0.0.1:8787
-SPEAKING_COACH_API_TOKEN=与后端相同的令牌
-```
-
-不要在截图、Issue、提交记录或开源示例中公开真实令牌。
+环境变量 `SPEAKING_COACH_API_URL` 和 `SPEAKING_COACH_API_TOKEN` 仍可临时覆盖个人配置，主要用于自动测试。不要在截图、Issue、提交记录或开源示例中公开 `.speaking-coach/config.json` 或真实令牌。
 
 ## 3. 登记并安装本地插件
 
@@ -84,8 +81,8 @@ node scripts/verify-installed-plugin.js "C:\Users\你的用户名\.codex\plugins
 ## 6. 常见故障
 
 - **插件能安装但工具启动失败**：先运行 `npm run build:plugin`，确认 `dist/index.js` 存在，再刷新安装。
-- **后端连接失败**：确认 `npm start` 仍在运行，地址正确，插件与后端使用同一个令牌。
-- **返回 401**：令牌缺失或不一致；不要为了省事关闭线上鉴权。
+- **后端连接失败**：确认 `npm start` 仍在运行，并重新执行一次 `node scripts/configure-local-plugin.js` 检查个人配置是否存在。
+- **返回 401**：后端与插件没有读到同一份个人配置；不要为了省事关闭线上鉴权。
 - **保存失败**：插件必须明确说明失败，不能假装已经记录。先看后端终端错误，再重试同一个 `requestId`。
 - **当前会话看不到新插件**：重启桌面应用并新建会话；安装不会让已经运行的会话自动重新加载能力。
 
