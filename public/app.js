@@ -1,16 +1,17 @@
 import { createManualRecordInput, createRecordSaver } from './save-record.js';
 import { sourceLabel, practiceStateLabel } from './record-presentation.js';
+import { applyExamplePlaceholders, recordsInRange, recordsForState, statusLabels } from './notebook-view.js';
 
 const $ = selector => document.querySelector(selector);
 let records = [];
 let attempts = [];
-let dueIds = new Set();
 let kind = 'all';
 let range = '7';
 let page = 'home';
+let selectedState = 'due';
 let token = sessionStorage.getItem('kuaishuo-token') || '';
 const labels = { chunk: '搭配与短语', pattern: '句型与固定表达', word: '陌生词' };
-const titles = { library: '已积累词块', add: '手动添加词块', study: '词块学习情况' };
+const titles = { library: '已积累词块', add: '手动添加词块', study: '词块学习情况', state: '学习状态' };
 
 async function getJson(path, options = {}) {
   const headers = { ...(options.headers || {}) };
@@ -35,10 +36,16 @@ function showPage(next) {
   $('#home').hidden = next !== 'home';
   $('#inner').hidden = next === 'home';
   for (const name of Object.keys(titles)) $(`#${name}`).hidden = name !== next;
-  if (next !== 'home') $('#page-title').textContent = titles[next];
+  if (next !== 'home') {
+    $('#page-title').textContent = next === 'state' ? `${statusLabels[selectedState]}词块` : titles[next];
+    $('#head-cat').className = `head-cat ${next === 'add' ? 'cat-pen' : next === 'study' || next === 'state' ? 'cat-list' : 'cat-book'}`;
+    $('#back').setAttribute('aria-label', next === 'state' ? '返回词块学习情况' : '返回首页');
+  }
   if (next === 'library') renderLibrary();
   if (next === 'study') renderStudy();
-  location.hash = next === 'home' ? '' : next;
+  if (next === 'state') renderState();
+  const hash = next === 'home' ? '' : next === 'state' ? `state-${selectedState}` : next;
+  if (location.hash.slice(1) !== hash) location.hash = hash;
   window.scrollTo(0, 0);
 }
 function renderLibrary() {
@@ -66,20 +73,23 @@ function renderLibrary() {
     text(detail, 'p', `收录于 ${new Date(record.createdAt).toLocaleDateString('zh-CN')}`);
   }
 }
-function learningState(record) {
-  if (dueIds.has(record.id)) return '待复习';
-  const outcomes = [record.lastConversationOutcome, record.lastRecallOutcome];
-  if (outcomes.includes('flexible')) return '可灵活运用';
-  if (outcomes.includes('independent')) return '可独立使用';
-  return '需要提示';
-}
 function renderStudy() {
+  const now = new Date();
+  const scoped = recordsInRange(records, attempts, range, now);
+  $('#range-note').textContent = range === 'all' ? '显示全部已收录表达与练习记录。' : `显示近 ${range} 天收录或练习过的表达，以及同期练习记录。`;
   const counts = $('#state-counts');
   counts.replaceChildren();
-  for (const label of ['待复习', '需要提示', '可独立使用', '可灵活运用']) {
-    const item = text(counts, 'div', '');
+  counts.classList.remove('refreshing');
+  void counts.offsetWidth;
+  counts.classList.add('refreshing');
+  for (const [state, label] of Object.entries(statusLabels)) {
+    const item = text(counts, 'button', '', 'state-card');
+    item.type = 'button';
+    item.dataset.state = state;
+    item.setAttribute('aria-label', `查看${label}的${recordsForState(scoped, state, now).length}个表达`);
     text(item, 'span', label);
-    text(item, 'strong', records.filter(record => learningState(record) === label).length.toString());
+    text(item, 'strong', recordsForState(scoped, state, now).length.toString());
+    text(item, 'span', '查看 →', 'state-arrow');
   }
   const history = $('#history');
   history.replaceChildren();
@@ -95,15 +105,37 @@ function renderStudy() {
     text(row, 'span', `${dimensionLabels[attempt.dimension] || attempt.dimension} · ${outcomeLabels[attempt.outcome] || attempt.outcome}`);
   }
 }
+function renderState() {
+  const scoped = recordsInRange(records, attempts, range);
+  const matches = recordsForState(scoped, selectedState);
+  $('#state-heading').textContent = `${statusLabels[selectedState]} · ${matches.length} 个`;
+  $('#state-explanation').textContent = range === 'all' ? '全部已收录表达' : `近 ${range} 天收录或练习过的表达`;
+  const list = $('#state-items');
+  list.replaceChildren();
+  if (!matches.length) return text(list, 'p', '这个时间范围内暂无对应表达。', 'empty');
+  for (const record of matches) {
+    const card = text(list, 'article', '', 'record');
+    text(card, 'h3', record.expression);
+    text(card, 'p', record.meaning);
+    text(card, 'p', record.example, 'example');
+    text(card, 'span', labels[record.kind] || '其他表达', 'badge');
+    const detail = text(card, 'details', '');
+    text(detail, 'summary', '查看用法与练习信息');
+    text(detail, 'p', `用法：${record.usageRule || '暂无'}`);
+    text(detail, 'p', `单独复现：${practiceStateLabel(record.lastRecallOutcome, record.recallDueAt)}`);
+    text(detail, 'p', `对话运用：${practiceStateLabel(record.lastConversationOutcome, record.conversationDueAt)}`);
+    if (record.pronunciationTarget) text(detail, 'p', `发音点：${record.pronunciationTarget}`);
+  }
+}
 async function refresh() {
   try {
-    const [all, due, history] = await Promise.all([getJson('/api/records'), getJson('/api/due?limit=100'), getJson('/api/attempts')]);
+    const [all, history] = await Promise.all([getJson('/api/records'), getJson('/api/attempts')]);
     records = all;
-    dueIds = new Set(due.map(record => record.id));
     attempts = history;
     $('#status').textContent = '';
     renderLibrary();
     renderStudy();
+    if (page === 'state') renderState();
     return true;
   } catch (error) {
     $('#status').textContent = `读取失败：${error.message}`;
@@ -111,7 +143,13 @@ async function refresh() {
   }
 }
 document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => showPage(button.dataset.page)));
-$('#back').addEventListener('click', () => showPage('home'));
+$('#back').addEventListener('click', () => showPage(page === 'state' ? 'study' : 'home'));
+$('#state-counts').addEventListener('click', event => {
+  const button = event.target.closest('[data-state]');
+  if (!button) return;
+  selectedState = button.dataset.state;
+  showPage('state');
+});
 $('#search').addEventListener('input', renderLibrary);
 document.querySelectorAll('[data-kind]').forEach(button => button.addEventListener('click', () => {
   kind = button.dataset.kind;
@@ -121,6 +159,7 @@ document.querySelectorAll('[data-kind]').forEach(button => button.addEventListen
 document.querySelectorAll('[data-add-kind]').forEach(button => button.addEventListener('click', () => {
   $('#record-form').elements.kind.value = button.dataset.addKind;
   document.querySelectorAll('[data-add-kind]').forEach(item => item.classList.toggle('selected', item === button));
+  applyExamplePlaceholders($('#record-form').elements, button.dataset.addKind);
 }));
 document.querySelectorAll('[data-range]').forEach(button => button.addEventListener('click', () => {
   range = button.dataset.range;
@@ -148,8 +187,28 @@ $('#record-form').addEventListener('submit', async event => {
   const input = createManualRecordInput(Object.fromEntries(new FormData(form)));
   const button = form.querySelector('[type=submit]');
   button.disabled = true;
-  try { if (await saver.save(input)) { form.reset(); showPage('library'); } }
+  try { if (await saver.save(input)) { form.reset(); form.elements.kind.value = input.kind; showPage('library'); } }
   finally { button.disabled = false; }
 });
-showPage(titles[location.hash.slice(1)] ? location.hash.slice(1) : 'home');
+function routeFromHash() {
+  const hash = location.hash.slice(1);
+  if (hash.startsWith('state-') && statusLabels[hash.slice(6)]) {
+    selectedState = hash.slice(6);
+    showPage('state');
+  } else showPage(titles[hash] && hash !== 'state' ? hash : 'home');
+}
+window.addEventListener('hashchange', routeFromHash);
+applyExamplePlaceholders($('#record-form').elements, 'chunk');
+routeFromHash();
 refresh();
+const hero = $('.hero-stage');
+hero.addEventListener('pointermove', event => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const rect = hero.getBoundingClientRect();
+  hero.style.setProperty('--look-x', `${((event.clientX - rect.left) / rect.width - .5) * 12}px`);
+  hero.style.setProperty('--look-y', `${((event.clientY - rect.top) / rect.height - .5) * 8}px`);
+});
+hero.addEventListener('pointerleave', () => {
+  hero.style.setProperty('--look-x', '0px');
+  hero.style.setProperty('--look-y', '0px');
+});

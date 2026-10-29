@@ -10,8 +10,13 @@ const assets = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/save-record.js': ['save-record.js', 'text/javascript; charset=utf-8'],
   '/record-presentation.js': ['record-presentation.js', 'text/javascript; charset=utf-8'],
+  '/notebook-view.js': ['notebook-view.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/kuaikuai.png': ['kuaikuai.png', 'image/png'],
+  '/kuaikuai-hero.png': ['kuaikuai-hero.png', 'image/png'],
+  '/kuaikuai-poses.png': ['kuaikuai-poses.png', 'image/png'],
+  '/wand-cursor.svg': ['wand-cursor.svg', 'image/svg+xml'],
+  '/paw-cursor.svg': ['paw-cursor.svg', 'image/svg+xml'],
   '/paw.svg': ['paw.svg', 'image/svg+xml']
 };
 
