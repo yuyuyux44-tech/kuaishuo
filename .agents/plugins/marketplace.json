@@ -1,0 +1,20 @@
+{
+  "name": "speaking-coach-local",
+  "interface": {
+    "displayName": "词块开口说（本地开发）"
+  },
+  "plugins": [
+    {
+      "name": "speaking-chunks",
+      "source": {
+        "source": "local",
+        "path": "./plugin/speaking-chunks"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Education & Research"
+    }
+  ]
+}

@@ -4,19 +4,17 @@
   "version": "0.1.0",
   "description": "A spoken-English coach that teaches reusable chunks, asks before saving, and connects practice to a personal learning record.",
   "extensions": {
-    "com": {
-      "openai": {
-        "interface": {
-          "displayName": "词块开口说",
-          "shortDescription": "用词块练口语，并保存复习记录",
-          "longDescription": "先复习到期内容，再围绕日常话题练习口语。遇到不会说或可以说得更自然的内容时，先征得你的同意，再把词块、固定表达或陌生词保存到个人学习记录中。",
-          "category": "Education & Research",
-          "capabilities": [],
-          "defaultPrompt": "我们开始练口语，先看看今天有没有待复习的词块。",
-          "logo": "./assets/kuaikuai.png",
-          "composerIcon": "./assets/kuaikuai.png",
-          "brandColor": "#245F4E"
-        }
+    "com.openai": {
+      "interface": {
+        "displayName": "词块开口说",
+        "shortDescription": "用词块练口语，并保存复习记录",
+        "longDescription": "先复习到期内容，再围绕日常话题练习口语。遇到不会说或可以说得更自然的内容时，先征得你的同意，再把词块、固定表达或陌生词保存到个人学习记录中。",
+        "category": "Education & Research",
+        "capabilities": [],
+        "defaultPrompt": "我们开始练口语，先看看今天有没有待复习的词块。",
+        "logo": "./assets/kuaikuai.png",
+        "composerIcon": "./assets/kuaikuai.png",
+        "brandColor": "#245F4E"
       }
     }
   }

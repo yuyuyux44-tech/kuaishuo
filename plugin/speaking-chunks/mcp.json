@@ -4,7 +4,7 @@
     "speaking-chunks": {
       "type": "stdio",
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/server/index.js"],
+      "args": ["${PLUGIN_ROOT}/dist/index.js"],
       "cwd": "${PLUGIN_ROOT}"
     }
   }

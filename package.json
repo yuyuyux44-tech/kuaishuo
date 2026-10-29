@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "build:plugin": "esbuild plugin/speaking-chunks/server/index.js --bundle --platform=node --format=esm --target=node26 --outfile=plugin/speaking-chunks/dist/index.js",
     "test": "node --test",
     "start": "node src/start.js"
   },
@@ -13,5 +14,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

@@ -28,7 +28,7 @@ export function validatePlugin(root) {
   const rootPath = normalizeRoot(root);
   const manifest = readJson(join(rootPath, 'plugin.json'));
   const mcp = readJson(join(rootPath, 'mcp.json'));
-  const ui = manifest.extensions?.com?.openai?.interface;
+  const ui = manifest.extensions?.['com.openai']?.interface;
 
   requireCondition(manifest.$schema === PLUGIN_SCHEMA, 'plugin.json uses an unsupported schema');
   requireCondition(manifest.name === 'speaking-chunks', 'plugin name must be speaking-chunks');
@@ -42,7 +42,7 @@ export function validatePlugin(root) {
   const server = mcp.mcpServers['speaking-chunks'];
   requireCondition(server.type === 'stdio', 'MCP server must use stdio');
   requireCondition(server.command === 'node', 'MCP server must launch with node');
-  requireCondition(server.args?.[0] === '${PLUGIN_ROOT}/server/index.js', 'MCP entry point must stay inside the plugin');
+  requireCondition(server.args?.[0] === '${PLUGIN_ROOT}/dist/index.js', 'MCP entry point must use the bundled plugin server');
 
   const skillPath = join(rootPath, 'skills', 'speaking-coach', 'SKILL.md');
   const skill = readFileSync(skillPath, 'utf8');

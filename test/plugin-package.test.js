@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 const root = new URL('../plugin/speaking-chunks/', import.meta.url);
 const readJson = name => JSON.parse(readFileSync(new URL(name, root), 'utf8'));
@@ -18,9 +19,9 @@ test('plugin manifest uses the portable Agent Plugins schema and approved listin
   assert.equal(manifest.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
   assert.equal(manifest.name, 'speaking-chunks');
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(manifest.extensions.com.openai.interface.displayName, '词块开口说');
-  assert.ok([...manifest.extensions.com.openai.interface.shortDescription].length <= 30);
-  assert.equal(manifest.extensions.com.openai.interface.category, 'Education & Research');
+  assert.equal(manifest.extensions['com.openai'].interface.displayName, '词块开口说');
+  assert.ok([...manifest.extensions['com.openai'].interface.shortDescription].length <= 30);
+  assert.equal(manifest.extensions['com.openai'].interface.category, 'Education & Research');
 });
 
 test('MCP config launches the contained stdio server', () => {
@@ -28,7 +29,19 @@ test('MCP config launches the contained stdio server', () => {
   assert.equal(config.$schema, 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json');
   assert.deepEqual(Object.keys(config.mcpServers), ['speaking-chunks']);
   assert.equal(config.mcpServers['speaking-chunks'].type, 'stdio');
-  assert.deepEqual(config.mcpServers['speaking-chunks'].args, ['${PLUGIN_ROOT}/server/index.js']);
+  assert.deepEqual(config.mcpServers['speaking-chunks'].args, ['${PLUGIN_ROOT}/dist/index.js']);
+});
+
+test('installed MCP bundle loads without package dependencies', () => {
+  const entry = new URL('dist/index.js', root);
+  assert.ok(statSync(entry).isFile());
+  const result = spawnSync(process.execPath, [
+    '--input-type=module',
+    '--eval',
+    `import(${JSON.stringify(entry.href)}).then(() => console.log('loaded'))`
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /loaded/);
 });
 
 test('bundled skill has matching portable frontmatter', () => {
