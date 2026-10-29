@@ -12,8 +12,8 @@ export function mountHomeMotion() {
     frame = 0;
     x += (targetX - x) * .12;
     y += (targetY - y) * .12;
-    stage.style.setProperty('--turn-x', `${-y * 2.2}deg`);
-    stage.style.setProperty('--turn-y', `${x * 3.5}deg`);
+    stage.style.setProperty('--turn-x', `${-y * 5}deg`);
+    stage.style.setProperty('--turn-y', `${x * 8}deg`);
     stage.dataset.look = `${x.toFixed(2)},${y.toFixed(2)}`;
     draw(x, y);
     if (Math.abs(targetX - x) + Math.abs(targetY - y) > .002) frame = requestAnimationFrame(tick);
@@ -49,7 +49,7 @@ export function mountHomeMotion() {
         float head=region(uv,vec2(.29,.43),vec2(.34,.44));
         float paw=region(uv,vec2(.19,.76),vec2(.12,.15)) + region(uv,vec2(.53,.76),vec2(.12,.15));
         float tail=region(uv,vec2(.85,.45),vec2(.22,.35));
-        vec2 delta=look*(vec2(.003,.002)+head*vec2(.014,.009)+paw*vec2(.006,.006)+tail*vec2(.004,.003));
+        vec2 delta=look*(vec2(.004,.003)+head*vec2(.027,.018)+paw*vec2(.012,.010)+tail*vec2(.007,.005));
         vec2 p=uv+delta;
         gl_Position=vec4(p.x*2.0-1.0,1.0-p.y*2.0,0,1);
       }`));
