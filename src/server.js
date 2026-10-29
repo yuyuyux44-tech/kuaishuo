@@ -2,6 +2,7 @@ import { createServer as nodeCreateServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const assets = {
@@ -30,10 +31,20 @@ export async function readJson(req) {
   catch { throw new TypeError('invalid JSON'); }
 }
 
-export function createRequestHandler(store) {
+function authorized(header, apiToken) {
+  if (!apiToken) return true;
+  const expected = Buffer.from(`Bearer ${apiToken}`);
+  const actual = Buffer.from(typeof header === 'string' ? header : '');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+export function createRequestHandler(store, options = {}) {
   return async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (url.pathname.startsWith('/api/') && !authorized(req.headers.authorization, options.apiToken)) {
+        return json(res, 401, { error: 'unauthorized' });
+      }
       if (req.method === 'GET' && url.pathname === '/api/records') return json(res, 200, store.listRecords());
       if (req.method === 'GET' && url.pathname === '/api/due') {
         const limit = Number(url.searchParams.get('limit') ?? 5);
@@ -62,6 +73,6 @@ export function createRequestHandler(store) {
   };
 }
 
-export function createServer(store) {
-  return nodeCreateServer(createRequestHandler(store));
+export function createServer(store, options) {
+  return nodeCreateServer(createRequestHandler(store, options));
 }
