@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>我的口语词块库 · 视觉样板</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" type="module"></script>
+</head>
+<body>
+  <div class="prototype-note">视觉样板 · 页面内容为演示数据，不会写入真实词块库</div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-avatar"><img src="./assets/kuaikuai.png" alt="块块小猫"></div>
+        <div><strong>词块开口说</strong><span>收集真实表达<br>练到自然开口</span></div>
+      </div>
+      <nav class="primary-nav" aria-label="主要页面">
+        <button class="primary-item active" data-section="library">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Zm16 0A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5v-16Z"/></svg>
+          <span><b>表达库</b><small>查看与整理全部记录</small></span>
+        </button>
+        <button class="primary-item" data-section="add">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span><b>新增记录</b><small>手动收下一条表达</small></span>
+        </button>
+        <button class="primary-item" data-section="review">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m6 10V5m6 14v-7m4 7H2"/></svg>
+          <span><b>学习复盘</b><small>回看积累与状态变化</small></span>
+        </button>
+      </nav>
+      <div class="kuai-note">
+        <img src="./assets/kuaikuai.png" alt="">
+        <p>慢慢收集，<br>表达会越来越像你。</p>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="workspace-header">
+        <div>
+          <h1 id="page-title">我的口语词块库</h1>
+          <p id="page-description">把真正想说的英语，安静地收在这里。</p>
+        </div>
+        <div class="header-meta"><span class="status-dot"></span>本地视觉样板</div>
+      </header>
+      <nav id="secondary-nav" class="secondary-nav" aria-label="页面分类"></nav>
+      <section id="page-content" class="page-content" aria-live="polite"></section>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>
