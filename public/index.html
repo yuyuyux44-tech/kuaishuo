@@ -1,34 +1,8 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>口语学习记录本</title>
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" type="module"></script>
-</head>
-<body>
-  <main class="wrap">
-    <header><h1>口语学习记录本</h1><p>记录表达，练习输出，下次继续复习。</p></header>
-    <nav aria-label="记录分类">
-      <button data-view="today" class="active">今天新增</button>
-      <button data-view="due">待复习</button>
-      <button data-view="all">全部记录</button>
-    </nav>
-    <p id="status" role="status"></p>
-    <section id="items" aria-live="polite"></section>
-    <details class="new-record"><summary>手动添加一条表达（本地演示）</summary>
-      <form id="record-form">
-        <label>类型<select name="kind"><option value="chunk">词块</option><option value="pattern">表达模板</option><option value="word">单词</option></select></label>
-        <label>表达<input name="expression" required maxlength="2000" placeholder="a cup of coffee"></label>
-        <label>含义<input name="meaning" required maxlength="2000" placeholder="一杯咖啡"></label>
-        <label>用法规则<input name="usageRule" required maxlength="2000" placeholder="如：后接动词原形；没有则填“暂无”"></label>
-        <label>例句<input name="example" required maxlength="2000" placeholder="I had a cup of coffee."></label>
-        <label>待练发音点（可选）<input name="pronunciationTarget" maxlength="2000" placeholder="want to → wanna"></label>
-        <button type="submit">保存表达</button>
-      </form>
-    </details>
-    <footer>本地开发版。尚未连接 ChatGPT 手机语音或阿里云服务器。</footer>
-  </main>
-</body>
-</html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>块说 · trunk speak</title><link rel="stylesheet" href="/style.css"><script src="/app.js" type="module"></script></head><body>
+<main id="home" class="home"><img class="hero-cat" src="/kuaikuai.png" alt="快快小猫"><h1>块说<small>trunk speak</small></h1><nav class="home-nav"><button data-page="library"><img src="/kuaikuai.png" alt=""><span>已积累词块</span><span>➜</span></button><button data-page="add"><img src="/kuaikuai.png" alt=""><span>手动添加词块</span><span>＋</span></button><button data-page="study"><img src="/kuaikuai.png" alt=""><span>词块学习情况</span><span>➜</span></button></nav></main>
+<main id="inner" class="inner" hidden><header class="page-head"><button id="back" class="back" aria-label="返回首页">←</button><div class="head-bar"><strong>块说</strong><span id="page-title"></span><img src="/kuaikuai.png" alt="" class="head-cat"></div></header><p id="status" role="status"></p>
+<section id="library" class="page" hidden><label class="search">⌕ <input id="search" type="search" placeholder="搜索表达或中文意思"></label><nav id="kind-filters" class="tabs"><button data-kind="all" class="selected">全部</button><button data-kind="chunk">搭配与短语</button><button data-kind="pattern">句型与固定表达</button><button data-kind="word">陌生词</button></nav><div id="items" class="record-grid"></div></section>
+<section id="add" class="page" hidden><div class="paper add-paper"><nav id="add-kinds" class="tabs"><button data-add-kind="chunk" class="selected" type="button">搭配与短语</button><button data-add-kind="pattern" type="button">句型与固定表达</button><button data-add-kind="word" type="button">陌生词</button></nav><form id="record-form"><input type="hidden" name="kind" value="chunk"><label>英文表达<input name="expression" required maxlength="2000" placeholder="a cup of coffee"></label><label>中文释义<input name="meaning" required maxlength="2000" placeholder="一杯咖啡"></label><label>例句<textarea name="example" required maxlength="2000" placeholder="I had a cup of coffee this morning."></textarea></label><label>用法与接续规则<input name="usageRule" required maxlength="2000" placeholder="没有则填“暂无”"></label><label>发音练习点（可选）<input name="pronunciationTarget" maxlength="2000" placeholder="如：cup of 的连读"></label><div class="form-foot"><div class="cat-note"><img src="/kuaikuai.png" alt=""><span>先记下来，再在对话中用出来。</span></div><button class="save" type="submit">保存到表达库</button></div></form></div></section>
+<section id="study" class="page" hidden><nav id="time-filters" class="tabs time-tabs"><button data-range="7" class="selected">近 7 天</button><button data-range="30">近一个月</button><button data-range="all">全部</button></nav><div class="study-grid"><article class="paper"><h2>学习状态</h2><p>待复习表示截至今天仍到期的内容。</p><div id="state-counts" class="state-counts"></div></article><article class="paper"><h2>近期练习记录</h2><div id="history"></div></article></div></section></main>
+<aside id="access" class="access" hidden><div class="paper access-paper"><img src="/kuaikuai.png" alt="快快小猫"><h2>连接你的记录本</h2><p>请输入个人访问令牌。仅保存在当前浏览器会话。</p><form id="access-form"><label>访问令牌<input id="access-token" type="password" autocomplete="off" required></label><button class="save" type="submit">连接记录本</button></form><p id="access-error" role="alert"></p></div></aside>
+</body></html>

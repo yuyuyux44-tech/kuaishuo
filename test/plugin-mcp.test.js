@@ -18,11 +18,21 @@ async function connectedPair(apiClient) {
   return { client, server };
 }
 
-test('MCP server exposes only the two minimal plugin tools', async t => {
+test('MCP server exposes read, save, and review tools', async t => {
   const pair = await connectedPair({ listDue: async () => [], createRecord: async () => ({}) });
   t.after(async () => { await pair.client.close(); await pair.server.close(); });
   const listed = await pair.client.listTools();
-  assert.deepEqual(listed.tools.map(tool => tool.name).sort(), ['get_due_items', 'save_expression']);
+  assert.deepEqual(listed.tools.map(tool => tool.name).sort(), ['get_due_items', 'record_practice', 'save_expression']);
+});
+
+test('record_practice writes an assessed result to the requested dimension', async t => {
+  const calls = [];
+  const pair = await connectedPair({ listDue: async () => [], createRecord: async () => ({}), recordAttempt: async input => { calls.push(input); return { id: input.id, recallDueAt: 'later' }; } });
+  t.after(async () => { await pair.client.close(); await pair.server.close(); });
+  const result = await pair.client.callTool({ name: 'record_practice', arguments: { id: 'one', dimension: 'recall', outcome: 'independent' } });
+  assert.equal(result.isError, undefined);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], { id: 'one', dimension: 'recall', outcome: 'independent' });
 });
 
 test('get_due_items returns structured records through MCP', async t => {

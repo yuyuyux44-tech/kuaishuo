@@ -144,7 +144,12 @@ test('an attempt updates only the chosen record and makes it due later', () => w
 test('root serves a notebook page', () => withServer(async request => {
   const response = await request('/');
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /口语学习记录本/);
+  assert.match(await response.text(), /块说/);
+}));
+
+test('cat mascot asset is served to the notebook', () => withServer(async request => {
+  const response = await request('/kuaikuai.png');
+  assert.equal(response.status, 200);
 }));
 
 test('JSON reader preserves Chinese characters split across byte chunks', async () => {

@@ -36,7 +36,7 @@ try {
 
   const tools = await client.listTools();
   const names = tools.tools.map(tool => tool.name).sort();
-  if (names.join(',') !== 'get_due_items,save_expression') throw new Error(`Unexpected tools: ${names.join(', ')}`);
+  if (names.join(',') !== 'get_due_items,record_practice,save_expression') throw new Error(`Unexpected tools: ${names.join(', ')}`);
 
   const due = await client.callTool({ name: 'get_due_items', arguments: { limit: 3 } });
   if (due.isError || due.structuredContent.items.length !== 0) throw new Error('Initial due-items call failed');
@@ -62,7 +62,12 @@ try {
   if (!refused.isError) throw new Error('Unconfirmed save was not refused');
   if (store.listRecords().length !== 1) throw new Error('Temporary backend does not contain exactly one record');
 
-  console.log(`Verified installed plugin: ${names.join(', ')}; one confirmed record; duplicate-safe; unconfirmed write refused.`);
+  const practiced = await client.callTool({ name: 'record_practice', arguments: {
+    id: first.structuredContent.record.id, dimension: 'recall', outcome: 'independent'
+  } });
+  if (practiced.isError || store.listAttempts().length !== 1) throw new Error('Practice outcome was not persisted');
+
+  console.log(`Verified installed plugin: ${names.join(', ')}; confirmed save, duplicate-safe, review persisted, unconfirmed write refused.`);
 } finally {
   await client.close().catch(() => {});
   await new Promise(resolveClose => api.close(resolveClose));

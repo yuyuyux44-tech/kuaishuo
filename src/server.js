@@ -10,7 +10,9 @@ const assets = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/save-record.js': ['save-record.js', 'text/javascript; charset=utf-8'],
   '/record-presentation.js': ['record-presentation.js', 'text/javascript; charset=utf-8'],
-  '/style.css': ['style.css', 'text/css; charset=utf-8']
+  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/kuaikuai.png': ['kuaikuai.png', 'image/png'],
+  '/paw.svg': ['paw.svg', 'image/svg+xml']
 };
 
 function json(res, status, data) {
@@ -46,6 +48,7 @@ export function createRequestHandler(store, options = {}) {
         return json(res, 401, { error: 'unauthorized' });
       }
       if (req.method === 'GET' && url.pathname === '/api/records') return json(res, 200, store.listRecords());
+      if (req.method === 'GET' && url.pathname === '/api/attempts') return json(res, 200, store.listAttempts(url.searchParams.get('since') ?? undefined));
       if (req.method === 'GET' && url.pathname === '/api/due') {
         const limit = Number(url.searchParams.get('limit') ?? 5);
         return json(res, 200, store.listDue(url.searchParams.get('at') ?? new Date().toISOString(), limit));

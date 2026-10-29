@@ -178,3 +178,13 @@ test('pronunciation due time participates in due queue ordering', () => withData
   );
   store.close();
 }));
+
+test('practice history returns actual attempts with expression and outcome', () => withDatabase((path, open) => {
+  const store = open(path);
+  const record = store.createRecord(sample, 'history');
+  store.recordAttempt(record.id, 'recall', 'independent', '2026-10-29T08:00:00.000Z');
+  assert.deepEqual(store.listAttempts('2026-10-29T00:00:00.000Z').map(item => [item.expression, item.dimension, item.outcome]),
+    [[record.expression, 'recall', 'independent']]);
+  assert.equal(store.listAttempts('2026-10-30T00:00:00.000Z').length, 0);
+  store.close();
+}));

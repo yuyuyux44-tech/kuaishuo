@@ -48,6 +48,18 @@ export function createSpeakingChunksServer(apiClient) {
     try { return success({ record: await saveExpression(input, apiClient) }); }
     catch (error) { return failure(error); }
   });
+  server.registerTool('record_practice', {
+    description: 'Persist an observed practice outcome for one saved expression. Use unassessed when speech audio cannot be judged reliably.',
+    inputSchema: {
+      id: z.string().min(1),
+      dimension: z.enum(['recall', 'conversation', 'pronunciation']),
+      outcome: z.enum(['missed', 'prompted', 'independent', 'flexible', 'unassessed'])
+    },
+    outputSchema: { record: z.record(z.string(), z.unknown()) }
+  }, async input => {
+    try { return success({ record: await apiClient.recordAttempt(input) }); }
+    catch (error) { return failure(error); }
+  });
   return server;
 }
 

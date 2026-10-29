@@ -25,6 +25,12 @@ export function createApiClient({ baseUrl, token, fetchImpl = fetch }) {
         headers: { ...headers, 'content-type': 'application/json', 'idempotency-key': requestId },
         body: JSON.stringify(record)
       }));
+    },
+    async recordAttempt(input) {
+      const url = new URL('/api/attempts', origin);
+      return readResponse(await fetchImpl(url, {
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(input)
+      }));
     }
   };
 }

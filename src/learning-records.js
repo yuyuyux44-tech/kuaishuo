@@ -88,6 +88,14 @@ export function openStore(dbPath) {
     },
     getRecord(id) { return rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id)) ?? null; },
     listRecords() { return db.prepare('SELECT * FROM records ORDER BY created_at DESC, id DESC').all().map(rowToRecord); },
+    listAttempts(since = '0000-01-01T00:00:00.000Z') {
+      const date = new Date(since);
+      if (Number.isNaN(date.getTime())) throw new TypeError('invalid time');
+      return db.prepare(`SELECT a.id, a.record_id AS recordId, r.expression, a.dimension, a.outcome,
+        a.attempted_at AS attemptedAt FROM attempts a JOIN records r ON r.id = a.record_id
+        WHERE a.attempted_at >= ? ORDER BY a.attempted_at DESC, a.id DESC LIMIT 500`)
+        .all(date.toISOString());
+    },
     recordAttempt(id, dimension, outcome, at) {
       const columns = {
         recall: ['recall_due_at', 'last_recall_outcome'],

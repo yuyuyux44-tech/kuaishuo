@@ -23584,6 +23584,14 @@ function createApiClient({ baseUrl, token, fetchImpl = fetch }) {
         headers: { ...headers, "content-type": "application/json", "idempotency-key": requestId },
         body: JSON.stringify(record2)
       }));
+    },
+    async recordAttempt(input) {
+      const url = new URL("/api/attempts", origin);
+      return readResponse(await fetchImpl(url, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(input)
+      }));
     }
   };
 }
@@ -23670,6 +23678,21 @@ function createSpeakingChunksServer(apiClient) {
   }, async (input) => {
     try {
       return success({ record: await saveExpression(input, apiClient) });
+    } catch (error2) {
+      return failure2(error2);
+    }
+  });
+  server.registerTool("record_practice", {
+    description: "Persist an observed practice outcome for one saved expression. Use unassessed when speech audio cannot be judged reliably.",
+    inputSchema: {
+      id: string2().min(1),
+      dimension: _enum(["recall", "conversation", "pronunciation"]),
+      outcome: _enum(["missed", "prompted", "independent", "flexible", "unassessed"])
+    },
+    outputSchema: { record: record(string2(), unknown()) }
+  }, async (input) => {
+    try {
+      return success({ record: await apiClient.recordAttempt(input) });
     } catch (error2) {
       return failure2(error2);
     }

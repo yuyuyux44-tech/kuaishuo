@@ -58,11 +58,12 @@ node scripts/verify-installed-plugin.js "C:\Users\你的用户名\.codex\plugins
 
 成功时会确认：
 
-- 只暴露 `get_due_items` 和 `save_expression`；
+- 暴露 `get_due_items`、`save_expression` 和 `record_practice`；
 - 能读取空的待复习队列；
 - 确认后的测试词块能写入；
 - 相同 `requestId` 重试不会重复创建；
 - `confirmed: false` 的写入会被拒绝。
+- 实际练习结果可写回临时后端。
 
 ## 5. 第一次人工体验
 
