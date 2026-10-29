@@ -201,14 +201,6 @@ window.addEventListener('hashchange', routeFromHash);
 applyExamplePlaceholders($('#record-form').elements, 'chunk');
 routeFromHash();
 refresh();
-const hero = $('.hero-stage');
-hero.addEventListener('pointermove', event => {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const rect = hero.getBoundingClientRect();
-  hero.style.setProperty('--look-x', `${((event.clientX - rect.left) / rect.width - .5) * 12}px`);
-  hero.style.setProperty('--look-y', `${((event.clientY - rect.top) / rect.height - .5) * 8}px`);
-});
-hero.addEventListener('pointerleave', () => {
-  hero.style.setProperty('--look-x', '0px');
-  hero.style.setProperty('--look-y', '0px');
-});
+
+import { mountHomeMotion } from './home-motion.js';
+mountHomeMotion();
