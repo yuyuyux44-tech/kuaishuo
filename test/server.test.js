@@ -67,6 +67,43 @@ test('API associates a saved expression with a learning session', () => withServ
   assert.equal((await ended.json()).endedAt, '2026-11-03T08:30:00.000Z');
 }));
 
+test('API creates a persisted review round and reads its actual items', () => withServer(async request => {
+  const saved = await (await request('/api/records', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'api-review-record' },
+    body: JSON.stringify(record)
+  })).json();
+  const overview = await request('/api/review/overview?at=2026-11-03T10%3A00%3A00.000Z');
+  assert.equal((await overview.json()).historicalDueCount, 1);
+  const started = await request('/api/review/rounds', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'api-round' },
+    body: JSON.stringify({ mode: 'full', at: '2026-11-03T10:00:00.000Z' })
+  });
+  assert.equal(started.status, 201);
+  const round = await started.json();
+  const page = await request(`/api/review/rounds/${round.roundId}?cursor=0&limit=5&at=2026-11-03T10%3A01%3A00.000Z`);
+  assert.equal((await page.json()).items[0].recordId, saved.id);
+}));
+
+test('API accepts a review answer and reports the persisted result', () => withServer(async request => {
+  await request('/api/records', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'answer-record' },
+    body: JSON.stringify(record)
+  });
+  const round = await (await request('/api/review/rounds', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'answer-round' },
+    body: JSON.stringify({ mode: 'full', at: '2026-11-03T10:00:00.000Z' })
+  })).json();
+  const answer = await request(`/api/review/rounds/${round.roundId}/answers`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'answer-once' },
+    body: JSON.stringify({ itemId: round.items[0].id, outcome: 'independent',
+      spokenExpression: 'I want to go home.', at: '2026-11-03T10:01:00.000Z' })
+  });
+  assert.equal(answer.status, 200);
+  assert.equal((await answer.json()).passed, 1);
+  const progress = await request(`/api/review/rounds/${round.roundId}/progress`);
+  assert.equal((await progress.json()).remaining, 0);
+}));
+
 test('API saves one record and lists it for the notebook', () => withServer(async request => {
   const saved = await request('/api/records', {
     method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'once-1' },

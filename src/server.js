@@ -64,6 +64,32 @@ export function createRequestHandler(store, options = {}) {
         const input = await readJson(req);
         return json(res, 200, store.endLearningSession(endSession[1], input.at));
       }
+      if (req.method === 'GET' && url.pathname === '/api/review/overview') {
+        return json(res, 200, store.getReviewOverview(url.searchParams.get('at') ?? undefined));
+      }
+      if (req.method === 'POST' && url.pathname === '/api/review/rounds') {
+        const input = await readJson(req);
+        return json(res, 201, store.startReviewRound({ ...input, requestId: req.headers['idempotency-key'] }));
+      }
+      const reviewRound = /^\/api\/review\/rounds\/([^/]+)$/.exec(url.pathname);
+      if (req.method === 'GET' && reviewRound) {
+        return json(res, 200, store.getReviewRound(reviewRound[1],
+          Number(url.searchParams.get('cursor') ?? 0), Number(url.searchParams.get('limit') ?? 5),
+          url.searchParams.get('at') ?? new Date().toISOString()));
+      }
+      const reviewAction = /^\/api\/review\/rounds\/([^/]+)\/(answers|progress|stop)$/.exec(url.pathname);
+      if (req.method === 'GET' && reviewAction?.[2] === 'progress') {
+        return json(res, 200, store.getReviewProgress(reviewAction[1]));
+      }
+      if (req.method === 'POST' && reviewAction?.[2] === 'answers') {
+        const input = await readJson(req);
+        return json(res, 200, store.recordReviewAnswer({ ...input, roundId: reviewAction[1],
+          requestId: req.headers['idempotency-key'] }));
+      }
+      if (req.method === 'POST' && reviewAction?.[2] === 'stop') {
+        const input = await readJson(req);
+        return json(res, 200, store.stopReviewRound(reviewAction[1], input.at));
+      }
       if (req.method === 'GET' && url.pathname === '/api/records') return json(res, 200, store.listRecords());
       if (req.method === 'GET' && url.pathname === '/api/attempts') return json(res, 200, store.listAttempts(url.searchParams.get('since') ?? undefined));
       if (req.method === 'GET' && url.pathname === '/api/due') {
