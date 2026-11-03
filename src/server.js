@@ -55,6 +55,15 @@ export function createRequestHandler(store, options = {}) {
       if (url.pathname.startsWith('/api/') && !authorized(req.headers.authorization, options.apiToken)) {
         return json(res, 401, { error: 'unauthorized' });
       }
+      if (req.method === 'POST' && url.pathname === '/api/sessions') {
+        const input = await readJson(req);
+        return json(res, 201, store.startLearningSession(req.headers['idempotency-key'], input.at));
+      }
+      const endSession = /^\/api\/sessions\/([^/]+)\/end$/.exec(url.pathname);
+      if (req.method === 'POST' && endSession) {
+        const input = await readJson(req);
+        return json(res, 200, store.endLearningSession(endSession[1], input.at));
+      }
       if (req.method === 'GET' && url.pathname === '/api/records') return json(res, 200, store.listRecords());
       if (req.method === 'GET' && url.pathname === '/api/attempts') return json(res, 200, store.listAttempts(url.searchParams.get('since') ?? undefined));
       if (req.method === 'GET' && url.pathname === '/api/due') {

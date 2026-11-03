@@ -46,6 +46,27 @@ const record = {
   pronunciationTarget: 'want to → wanna', source: 'manual'
 };
 
+test('API associates a saved expression with a learning session', () => withServer(async request => {
+  const started = await request('/api/sessions', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'start-1' },
+    body: JSON.stringify({ at: '2026-11-03T08:00:00.000Z' })
+  });
+  assert.equal(started.status, 201);
+  const session = await started.json();
+  const saved = await request('/api/records', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'session-record' },
+    body: JSON.stringify({ ...record, sessionId: session.id, topic: 'morning routine',
+      originalContext: 'I wanted to explain my morning plans.' })
+  });
+  assert.equal(saved.status, 201);
+  assert.equal((await saved.json()).sessionId, session.id);
+  const ended = await request(`/api/sessions/${session.id}/end`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ at: '2026-11-03T08:30:00.000Z' })
+  });
+  assert.equal((await ended.json()).endedAt, '2026-11-03T08:30:00.000Z');
+}));
+
 test('API saves one record and lists it for the notebook', () => withServer(async request => {
   const saved = await request('/api/records', {
     method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'once-1' },

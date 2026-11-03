@@ -46,7 +46,9 @@ export function openStore(dbPath) {
     ['source', "TEXT NOT NULL DEFAULT 'manual'"], ['owner_id', "TEXT NOT NULL DEFAULT 'owner'"],
     ['recall_due_at', 'TEXT'], ['conversation_due_at', 'TEXT'],
     ['last_recall_outcome', 'TEXT'], ['last_conversation_outcome', 'TEXT'],
-    ['last_pronunciation_outcome', 'TEXT']
+    ['last_pronunciation_outcome', 'TEXT'],
+    ['session_id', 'TEXT'], ['topic', 'TEXT'], ['original_context', 'TEXT'],
+    ['initial_review_completed_at', 'TEXT']
   ]) {
     if (!existingColumns.has(column)) db.exec(`ALTER TABLE records ADD COLUMN ${column} ${type}`);
   }
@@ -57,6 +59,14 @@ export function openStore(dbPath) {
     outcome TEXT NOT NULL, attempted_at TEXT NOT NULL,
     FOREIGN KEY(record_id) REFERENCES records(id)
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS learning_sessions (
+    id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE,
+    started_at TEXT NOT NULL, ended_at TEXT
+  )`);
+
+  const rowToSession = row => row && ({
+    id: row.id, startedAt: row.started_at, endedAt: row.ended_at ?? null
+  });
 
   const rowToRecord = row => row && ({
     id: row.id, kind: row.kind, expression: row.expression,
@@ -69,24 +79,60 @@ export function openStore(dbPath) {
     lastRecallOutcome: row.last_recall_outcome ?? null,
     lastConversationOutcome: row.last_conversation_outcome ?? null,
     lastPronunciationOutcome: row.last_pronunciation_outcome ?? null,
+    sessionId: row.session_id ?? null, topic: row.topic ?? null,
+    originalContext: row.original_context ?? null,
+    initialReviewCompletedAt: row.initial_review_completed_at ?? null,
     createdAt: row.created_at, updatedAt: row.updated_at
   });
 
   return {
+    startLearningSession(requestId, at = new Date().toISOString()) {
+      if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 128) {
+        throw new TypeError('requestId must be 1–128 characters');
+      }
+      const startedAt = new Date(at).toISOString();
+      db.prepare(`INSERT OR IGNORE INTO learning_sessions (id, request_id, started_at)
+        VALUES (?, ?, ?)`).run(randomUUID(), requestId, startedAt);
+      return rowToSession(db.prepare('SELECT * FROM learning_sessions WHERE request_id = ?').get(requestId));
+    },
+    endLearningSession(id, at = new Date().toISOString()) {
+      const endedAt = new Date(at).toISOString();
+      db.prepare('UPDATE learning_sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?')
+        .run(endedAt, id);
+      const session = db.prepare('SELECT * FROM learning_sessions WHERE id = ?').get(id);
+      if (!session) throw new RangeError('session not found');
+      return rowToSession(session);
+    },
     createRecord(input, requestId) {
       validateRecord(input, requestId);
+      if (input.sessionId && !db.prepare('SELECT id FROM learning_sessions WHERE id = ?').get(input.sessionId)) {
+        throw new RangeError('session not found');
+      }
+      for (const name of ['topic', 'originalContext']) {
+        if (input[name] != null && (typeof input[name] !== 'string' || input[name].length > 2000)) {
+          throw new TypeError(`${name} must be at most 2000 characters`);
+        }
+      }
       const existing = db.prepare('SELECT * FROM records WHERE request_id = ?').get(requestId);
       if (existing) return rowToRecord(existing);
       const now = new Date().toISOString();
       const id = randomUUID();
       db.prepare(`INSERT OR IGNORE INTO records
-        (id, request_id, kind, expression, meaning, usage_rule, example, pronunciation_target, source, owner_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        (id, request_id, kind, expression, meaning, usage_rule, example, pronunciation_target, source, owner_id,
+         session_id, topic, original_context, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, requestId, ...fields.map(field => input[field].trim()), input.pronunciationTarget?.trim() || null,
-          input.source, 'owner', now, now);
+          input.source, 'owner', input.sessionId || null, input.topic?.trim() || null,
+          input.originalContext?.trim() || null, now, now);
       return rowToRecord(db.prepare('SELECT * FROM records WHERE request_id = ?').get(requestId));
     },
     getRecord(id) { return rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id)) ?? null; },
+    listNewUnreviewed() {
+      return db.prepare(`SELECT r.* FROM records r
+        JOIN learning_sessions s ON s.id = r.session_id
+        WHERE s.ended_at IS NOT NULL AND r.initial_review_completed_at IS NULL
+        ORDER BY s.started_at DESC, r.created_at ASC, r.id ASC`).all().map(rowToRecord);
+    },
     listRecords() { return db.prepare('SELECT * FROM records ORDER BY created_at DESC, id DESC').all().map(rowToRecord); },
     listAttempts(since = '0000-01-01T00:00:00.000Z') {
       const date = new Date(since);

@@ -22,6 +22,45 @@ const sample = {
   usageRule: 'to 后接动词原形', example: 'I want to go home.', source: 'manual'
 };
 
+test('a saved expression keeps its source session and original context after reopening', () => withDatabase((path, open) => {
+  const first = open(path);
+  const session = first.startLearningSession('session-start-1', '2026-11-03T08:00:00.000Z');
+  const saved = first.createRecord({ ...sample, sessionId: session.id,
+    topic: 'morning routine', originalContext: 'I wanted to explain my morning plans.' }, 'record-session-1');
+  first.close();
+  const reopened = open(path);
+  assert.equal(reopened.getRecord(saved.id).sessionId, session.id);
+  assert.equal(reopened.getRecord(saved.id).topic, 'morning routine');
+  assert.equal(reopened.getRecord(saved.id).originalContext, 'I wanted to explain my morning plans.');
+  reopened.close();
+}));
+
+test('retrying session start returns one session and closing it records the end', () => withDatabase((path, open) => {
+  const store = open(path);
+  const first = store.startLearningSession('session-start-1', '2026-11-03T08:00:00.000Z');
+  assert.equal(store.startLearningSession('session-start-1', '2026-11-03T08:00:00.000Z').id, first.id);
+  assert.equal(store.endLearningSession(first.id, '2026-11-03T08:30:00.000Z').endedAt, '2026-11-03T08:30:00.000Z');
+  store.close();
+}));
+
+test('existing records remain readable without a session or context', () => withDatabase((path, open) => {
+  const store = open(path);
+  const saved = store.createRecord(sample, 'old-record');
+  assert.equal(store.getRecord(saved.id).sessionId, null);
+  assert.equal(store.getRecord(saved.id).originalContext, null);
+  store.close();
+}));
+
+test('new unreviewed queue keeps session records until they are reviewed', () => withDatabase((path, open) => {
+  const store = open(path);
+  const session = store.startLearningSession('session-new', '2026-11-03T08:00:00.000Z');
+  const saved = store.createRecord({ ...sample, sessionId: session.id }, 'new-record');
+  store.createRecord(sample, 'legacy-record');
+  store.endLearningSession(session.id, '2026-11-03T08:30:00.000Z');
+  assert.deepEqual(store.listNewUnreviewed().map(item => item.id), [saved.id]);
+  store.close();
+}));
+
 test('saved records expose their trusted source and fixed owner', () => withDatabase((path, open) => {
   const store = open(path);
   const record = store.createRecord({ ...sample, source: 'voice_explicit' }, 'request-source');
