@@ -90,6 +90,19 @@ export function createRequestHandler(store, options = {}) {
         const input = await readJson(req);
         return json(res, 200, store.stopReviewRound(reviewAction[1], input.at));
       }
+      const revisionProposal = /^\/api\/records\/([^/]+)\/revision-proposal$/.exec(url.pathname);
+      if (req.method === 'POST' && revisionProposal) {
+        const input = await readJson(req);
+        return json(res, 200, store.proposeRecordRevision(revisionProposal[1], input));
+      }
+      const revisions = /^\/api\/records\/([^/]+)\/revisions$/.exec(url.pathname);
+      if (req.method === 'GET' && revisions) {
+        return json(res, 200, store.listRecordRevisions(revisions[1]));
+      }
+      if (req.method === 'POST' && revisions) {
+        const input = await readJson(req);
+        return json(res, 200, store.confirmRecordRevision(revisions[1], input, req.headers['idempotency-key']));
+      }
       if (req.method === 'GET' && url.pathname === '/api/records') return json(res, 200, store.listRecords());
       if (req.method === 'GET' && url.pathname === '/api/attempts') return json(res, 200, store.listAttempts(url.searchParams.get('since') ?? undefined));
       if (req.method === 'GET' && url.pathname === '/api/due') {

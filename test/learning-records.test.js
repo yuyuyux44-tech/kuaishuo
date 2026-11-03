@@ -227,3 +227,35 @@ test('practice history returns actual attempts with expression and outcome', () 
   assert.equal(store.listAttempts('2026-10-30T00:00:00.000Z').length, 0);
   store.close();
 }));
+
+test('record revision proposal is read-only and confirmation is required for replacement', () => withDatabase((path, open) => {
+  const store = open(path);
+  const original = store.createRecord(sample, 'revision-original');
+  const revision = { expression: 'want to do something', example: 'I want to learn English.',
+    reason: 'More reusable pattern and natural example' };
+  const proposal = store.proposeRecordRevision(original.id, revision);
+  assert.equal(proposal.before.expression, sample.expression);
+  assert.equal(proposal.after.expression, revision.expression);
+  assert.equal(store.getRecord(original.id).expression, sample.expression);
+  assert.throws(() => store.confirmRecordRevision(original.id, revision, 'revision-1'), /confirm/i);
+  assert.equal(store.listRecordRevisions(original.id).length, 0);
+  store.close();
+}));
+
+test('confirmed correction updates the same record and preserves its prior version', () => withDatabase((path, open) => {
+  const store = open(path);
+  const original = store.createRecord(sample, 'revision-original');
+  const revision = { confirmed: true, expression: 'want to do something',
+    example: 'I want to learn English.', reason: 'Natural example' };
+  const updated = store.confirmRecordRevision(original.id, revision, 'revision-1');
+  assert.equal(updated.id, original.id);
+  assert.equal(updated.expression, revision.expression);
+  assert.equal(store.listRecords().length, 1);
+  const history = store.listRecordRevisions(original.id);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].before.expression, sample.expression);
+  assert.equal(history[0].after.expression, revision.expression);
+  store.confirmRecordRevision(original.id, revision, 'revision-1');
+  assert.equal(store.listRecordRevisions(original.id).length, 1);
+  store.close();
+}));

@@ -1,10 +1,12 @@
 import { createManualRecordInput, createRecordSaver } from './save-record.js';
 import { sourceLabel, practiceStateLabel } from './record-presentation.js';
-import { applyExamplePlaceholders, recordsInRange, recordsForState, statusLabels } from './notebook-view.js';
+import { applyExamplePlaceholders, recordsInRange, recordsForState, statusLabels, reviewOverviewLabel, revisionHistoryLine } from './notebook-view.js';
 
 const $ = selector => document.querySelector(selector);
 let records = [];
 let attempts = [];
+let reviewOverview = null;
+let reviewProgress = null;
 let kind = 'all';
 let range = '7';
 let page = 'home';
@@ -30,6 +32,21 @@ function text(parent, tag, content, className) {
   if (className) node.className = className;
   parent.append(node);
   return node;
+}
+function appendRevisionHistory(parent, recordId) {
+  const details = text(parent, 'details', '');
+  text(details, 'summary', '修改历史');
+  const content = text(details, 'div', '');
+  details.addEventListener('toggle', async () => {
+    if (!details.open || details.dataset.loaded) return;
+    try {
+      const history = await getJson(`/api/records/${encodeURIComponent(recordId)}/revisions`);
+      content.replaceChildren();
+      if (!history.length) text(content, 'p', '暂无修改历史。');
+      for (const revision of history) text(content, 'p', revisionHistoryLine(revision));
+      details.dataset.loaded = 'true';
+    } catch (error) { content.textContent = `读取失败：${error.message}`; }
+  });
 }
 function showPage(next) {
   page = next;
@@ -71,12 +88,14 @@ function renderLibrary() {
     text(detail, 'p', `对话运用：${practiceStateLabel(record.lastConversationOutcome, record.conversationDueAt)}`);
     if (record.pronunciationTarget) text(detail, 'p', `发音点：${record.pronunciationTarget}`);
     text(detail, 'p', `收录于 ${new Date(record.createdAt).toLocaleDateString('zh-CN')}`);
+    appendRevisionHistory(card, record.id);
   }
 }
 function renderStudy() {
   const now = new Date();
   const scoped = recordsInRange(records, attempts, range, now);
   $('#range-note').textContent = range === 'all' ? '显示全部已收录表达与练习记录。' : `显示近 ${range} 天收录或练习过的表达，以及同期练习记录。`;
+  $('#review-overview').textContent = reviewOverview ? reviewOverviewLabel(reviewOverview, reviewProgress) : '';
   const counts = $('#state-counts');
   counts.replaceChildren();
   counts.classList.remove('refreshing');
@@ -125,13 +144,20 @@ function renderState() {
     text(detail, 'p', `单独复现：${practiceStateLabel(record.lastRecallOutcome, record.recallDueAt)}`);
     text(detail, 'p', `对话运用：${practiceStateLabel(record.lastConversationOutcome, record.conversationDueAt)}`);
     if (record.pronunciationTarget) text(detail, 'p', `发音点：${record.pronunciationTarget}`);
+    appendRevisionHistory(card, record.id);
   }
 }
 async function refresh() {
   try {
-    const [all, history] = await Promise.all([getJson('/api/records'), getJson('/api/attempts')]);
+    const [all, history, overview] = await Promise.all([
+      getJson('/api/records'), getJson('/api/attempts'), getJson('/api/review/overview')
+    ]);
     records = all;
     attempts = history;
+    reviewOverview = overview;
+    reviewProgress = overview.unfinishedRound
+      ? await getJson(`/api/review/rounds/${encodeURIComponent(overview.unfinishedRound.roundId)}/progress`)
+      : null;
     $('#status').textContent = '';
     renderLibrary();
     renderStudy();

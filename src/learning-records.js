@@ -79,6 +79,11 @@ export function openStore(dbPath) {
     spoken_expression TEXT NOT NULL, attempted_at TEXT NOT NULL,
     FOREIGN KEY(round_id) REFERENCES review_rounds(id), FOREIGN KEY(item_id) REFERENCES review_items(id)
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS record_revisions (
+    id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, record_id TEXT NOT NULL,
+    before_json TEXT NOT NULL, after_json TEXT NOT NULL, reason TEXT NOT NULL,
+    changed_at TEXT NOT NULL, FOREIGN KEY(record_id) REFERENCES records(id)
+  )`);
 
   const rowToSession = row => row && ({
     id: row.id, startedAt: row.started_at, endedAt: row.ended_at ?? null
@@ -140,6 +145,30 @@ export function openStore(dbPath) {
       ...counts, notStarted: counts.pending, remaining: counts.pending + counts.retry + counts.missed,
       endedAt: round.ended_at ?? null };
   };
+  const editable = {
+    expression: 'expression', meaning: 'meaning', usageRule: 'usage_rule',
+    example: 'example', pronunciationTarget: 'pronunciation_target',
+    topic: 'topic', originalContext: 'original_context'
+  };
+  const proposeRevision = (id, revision) => {
+    const before = rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id));
+    if (!before) throw new RangeError('record not found');
+    if (!revision || typeof revision !== 'object') throw new TypeError('revision must be an object');
+    const after = { ...before };
+    let changed = false;
+    for (const name of Object.keys(editable)) {
+      if (revision[name] === undefined) continue;
+      if (typeof revision[name] !== 'string' || revision[name].length > 2000 ||
+          (fields.includes(name) && !revision[name].trim())) throw new TypeError(`invalid ${name}`);
+      after[name] = revision[name].trim() || null;
+      if (after[name] !== before[name]) changed = true;
+    }
+    if (!changed) throw new TypeError('revision has no changes');
+    if (typeof revision.reason !== 'string' || !revision.reason.trim() || revision.reason.length > 2000) {
+      throw new TypeError('revision reason is required');
+    }
+    return { before, after, reason: revision.reason.trim() };
+  };
 
   return {
     startLearningSession(requestId, at = new Date().toISOString()) {
@@ -191,6 +220,37 @@ export function openStore(dbPath) {
       return rowToRecord(db.prepare('SELECT * FROM records WHERE request_id = ?').get(requestId));
     },
     getRecord(id) { return rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id)) ?? null; },
+    proposeRecordRevision(id, revision) { return proposeRevision(id, revision); },
+    confirmRecordRevision(id, revision, requestId) {
+      if (revision?.confirmed !== true) throw new TypeError('explicit confirmation is required');
+      if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 128) throw new TypeError('invalid requestId');
+      const existing = db.prepare('SELECT * FROM record_revisions WHERE request_id = ?').get(requestId);
+      if (existing) return JSON.parse(existing.after_json);
+      const proposal = proposeRevision(id, revision);
+      const changedAt = new Date().toISOString();
+      db.exec('BEGIN');
+      try {
+        db.prepare(`UPDATE records SET expression = ?, meaning = ?, usage_rule = ?, example = ?,
+          pronunciation_target = ?, topic = ?, original_context = ?, updated_at = ? WHERE id = ?`)
+          .run(proposal.after.expression, proposal.after.meaning, proposal.after.usageRule,
+            proposal.after.example, proposal.after.pronunciationTarget, proposal.after.topic,
+            proposal.after.originalContext, changedAt, id);
+        const after = rowToRecord(db.prepare('SELECT * FROM records WHERE id = ?').get(id));
+        db.prepare(`INSERT INTO record_revisions
+          (id, request_id, record_id, before_json, after_json, reason, changed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .run(randomUUID(), requestId, id, JSON.stringify(proposal.before), JSON.stringify(after), proposal.reason, changedAt);
+        db.exec('COMMIT');
+        return after;
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    listRecordRevisions(id) {
+      if (!db.prepare('SELECT id FROM records WHERE id = ?').get(id)) throw new RangeError('record not found');
+      return db.prepare(`SELECT id, before_json, after_json, reason, changed_at
+        FROM record_revisions WHERE record_id = ? ORDER BY changed_at DESC, rowid DESC`).all(id)
+        .map(row => ({ id: row.id, before: JSON.parse(row.before_json),
+          after: JSON.parse(row.after_json), reason: row.reason, changedAt: row.changed_at }));
+    },
     listNewUnreviewed() {
       return newRows().map(rowToRecord);
     },

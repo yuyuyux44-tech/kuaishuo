@@ -42,13 +42,22 @@ export function recordsInRange(records, attempts, range, now = new Date()) {
 export function learningState(record, now = new Date()) {
   const current = new Date(now).getTime();
   const due = date => !date || new Date(date).getTime() <= current;
-  if (due(record.recallDueAt) || due(record.conversationDueAt) ||
-      (record.pronunciationTarget && due(record.pronunciationDueAt))) return 'due';
+  if (due(record.recallDueAt)) return 'due';
   const recall = record.lastRecallOutcome;
   const conversation = record.lastConversationOutcome;
   if (['missed', 'prompted'].includes(recall) || ['missed', 'prompted'].includes(conversation)) return 'prompted';
   if (conversation === 'flexible' && ['independent', 'flexible'].includes(recall)) return 'flexible';
   return 'independent';
+}
+
+export function reviewOverviewLabel(overview, progress) {
+  const parts = [`新学待复习 ${overview.newCount}`, `历史到期 ${overview.historicalDueCount}`];
+  if (overview.unfinishedRound && progress) parts.push(`本轮已完成 ${progress.passed}/${progress.total}`);
+  return parts.join(' · ');
+}
+
+export function revisionHistoryLine(revision) {
+  return `${revision.before.expression} → ${revision.after.expression} · ${revision.reason}`;
 }
 
 export function recordsForState(records, state, now = new Date()) {

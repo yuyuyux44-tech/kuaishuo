@@ -104,6 +104,30 @@ test('API accepts a review answer and reports the persisted result', () => withS
   assert.equal((await progress.json()).remaining, 0);
 }));
 
+test('API proposes and confirms an in-place correction with visible history', () => withServer(async request => {
+  const saved = await (await request('/api/records', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'revision-record' },
+    body: JSON.stringify(record)
+  })).json();
+  const revision = { expression: 'want to do something', reason: 'More reusable expression' };
+  const proposal = await request(`/api/records/${saved.id}/revision-proposal`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(revision)
+  });
+  assert.equal((await proposal.json()).after.expression, revision.expression);
+  const refused = await request(`/api/records/${saved.id}/revisions`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'revision-1' },
+    body: JSON.stringify(revision)
+  });
+  assert.equal(refused.status, 400);
+  const confirmed = await request(`/api/records/${saved.id}/revisions`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'revision-1' },
+    body: JSON.stringify({ ...revision, confirmed: true })
+  });
+  assert.equal((await confirmed.json()).id, saved.id);
+  const history = await (await request(`/api/records/${saved.id}/revisions`)).json();
+  assert.equal(history[0].before.expression, saved.expression);
+}));
+
 test('API saves one record and lists it for the notebook', () => withServer(async request => {
   const saved = await request('/api/records', {
     method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': 'once-1' },

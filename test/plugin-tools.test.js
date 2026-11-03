@@ -69,3 +69,40 @@ test('API client reports HTTP failures and non-JSON responses without claiming s
   const invalid = createApiClient({ baseUrl: 'http://example.test', fetchImpl: async () => new Response('oops', { status: 200 }) });
   await assert.rejects(() => getDueItems({}, invalid), /invalid.*json/i);
 });
+
+test('review API client carries session, queue and answer request IDs to the backend', async () => {
+  const seen = [];
+  const client = createApiClient({ baseUrl: 'http://example.test', fetchImpl: async (url, options) => {
+    seen.push({ path: new URL(url).pathname, options });
+    return jsonResponse(200, { ok: true });
+  } });
+  await client.startLearningSession('session-1', '2026-11-03T10:00:00.000Z');
+  await client.getReviewOverview('2026-11-03T10:00:00.000Z');
+  await client.startReviewRound({ mode: 'partial', requestId: 'round-1' });
+  await client.getReviewRound('round-id', 0, 3);
+  await client.recordReviewAnswer({ roundId: 'round-id', itemId: 'item-id',
+    requestId: 'answer-1', outcome: 'independent', spokenExpression: 'I want to go home.' });
+  await client.getReviewProgress('round-id');
+  assert.deepEqual(seen.map(item => item.path), [
+    '/api/sessions', '/api/review/overview', '/api/review/rounds',
+    '/api/review/rounds/round-id', '/api/review/rounds/round-id/answers',
+    '/api/review/rounds/round-id/progress'
+  ]);
+  assert.equal(seen[0].options.headers['idempotency-key'], 'session-1');
+  assert.equal(seen[2].options.headers['idempotency-key'], 'round-1');
+  assert.equal(seen[4].options.headers['idempotency-key'], 'answer-1');
+});
+
+test('revision client previews without a write key and confirms with an idempotency key', async () => {
+  const seen = [];
+  const client = createApiClient({ baseUrl: 'http://example.test', fetchImpl: async (url, options) => {
+    seen.push({ url: String(url), options });
+    return jsonResponse(200, {});
+  } });
+  await client.proposeRecordRevision('record-1', { expression: 'better', reason: 'natural' });
+  await client.confirmRecordRevision('record-1', { confirmed: true, expression: 'better', reason: 'natural' }, 'revision-1');
+  assert.match(seen[0].url, /revision-proposal$/);
+  assert.equal(seen[0].options.headers['idempotency-key'], undefined);
+  assert.match(seen[1].url, /revisions$/);
+  assert.equal(seen[1].options.headers['idempotency-key'], 'revision-1');
+});

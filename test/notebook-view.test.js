@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyExamplePlaceholders, recordsInRange, learningState, recordsForState } from '../public/notebook-view.js';
+import { applyExamplePlaceholders, recordsInRange, learningState, recordsForState, reviewOverviewLabel, revisionHistoryLine } from '../public/notebook-view.js';
 
 test('each manual type has a distinct expression example without replacing typed values', () => {
   const fields = Object.fromEntries(['expression', 'meaning', 'example', 'usageRule', 'pronunciationTarget']
@@ -38,4 +38,25 @@ test('clickable status list contains exactly the records counted for that status
   assert.deepEqual(recordsForState([due, prompted, independent, flexible], 'prompted', now).map(record => record.id), ['hint']);
   assert.deepEqual(recordsForState([due, prompted, independent, flexible], 'independent', now).map(record => record.id), ['good']);
   assert.deepEqual(recordsForState([due, prompted, independent, flexible], 'flexible', now).map(record => record.id), ['flex']);
+});
+
+test('notebook review status follows recall schedule without treating unassessed voice dimensions as due', () => {
+  const now = new Date('2026-11-03T10:00:00.000Z');
+  assert.equal(learningState({ recallDueAt: '2026-11-10T10:00:00.000Z',
+    conversationDueAt: null, pronunciationTarget: 'linking', pronunciationDueAt: null,
+    lastRecallOutcome: 'independent' }, now), 'independent');
+  assert.equal(learningState({ sessionId: 'session-1', initialReviewCompletedAt: null,
+    recallDueAt: null }, now), 'due');
+});
+
+test('notebook shows waiting and unfinished-round counts from the backend', () => {
+  assert.equal(reviewOverviewLabel({ newCount: 7, historicalDueCount: 3,
+    unfinishedRound: { roundId: 'round-1' } }, { passed: 2, total: 6 }),
+  '新学待复习 7 · 历史到期 3 · 本轮已完成 2/6');
+});
+
+test('record revision history describes the former expression and reason', () => {
+  assert.equal(revisionHistoryLine({ before: { expression: 'content creation' },
+    after: { expression: 'create content' }, reason: '口语更自然', changedAt: '2026-11-03T10:00:00.000Z' }),
+  'content creation → create content · 口语更自然');
 });

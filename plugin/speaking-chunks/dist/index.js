@@ -23556,7 +23556,8 @@ var StdioServerTransport = class {
 };
 
 // plugin/speaking-chunks/server/api-client.js
-async function readResponse(response) {
+async function readResponse(responseOrPromise) {
+  const response = await responseOrPromise;
   let body;
   try {
     body = await response.json();
@@ -23570,7 +23571,50 @@ function createApiClient({ baseUrl, token, fetchImpl = fetch }) {
   if (typeof baseUrl !== "string" || !baseUrl.trim()) throw new TypeError("baseUrl is required");
   const origin = new URL(baseUrl);
   const headers = token ? { authorization: `Bearer ${token}` } : {};
+  const post = (path, body, requestId) => readResponse(fetchImpl(new URL(path, origin), {
+    method: "POST",
+    headers: {
+      ...headers,
+      "content-type": "application/json",
+      ...requestId ? { "idempotency-key": requestId } : {}
+    },
+    body: JSON.stringify(body)
+  }));
+  const get = (url) => readResponse(fetchImpl(url, { headers }));
   return {
+    startLearningSession(requestId, at) {
+      return post("/api/sessions", { at }, requestId);
+    },
+    getReviewOverview(at) {
+      const url = new URL("/api/review/overview", origin);
+      if (at) url.searchParams.set("at", at);
+      return get(url);
+    },
+    startReviewRound({ mode, requestId, at }) {
+      return post("/api/review/rounds", { mode, at }, requestId);
+    },
+    getReviewRound(roundId, cursor = 0, limit = 5, at) {
+      const url = new URL(`/api/review/rounds/${encodeURIComponent(roundId)}`, origin);
+      url.searchParams.set("cursor", String(cursor));
+      url.searchParams.set("limit", String(limit));
+      if (at) url.searchParams.set("at", at);
+      return get(url);
+    },
+    recordReviewAnswer({ roundId, requestId, ...input }) {
+      return post(`/api/review/rounds/${encodeURIComponent(roundId)}/answers`, input, requestId);
+    },
+    getReviewProgress(roundId) {
+      return get(new URL(`/api/review/rounds/${encodeURIComponent(roundId)}/progress`, origin));
+    },
+    stopReviewRound(roundId, at) {
+      return post(`/api/review/rounds/${encodeURIComponent(roundId)}/stop`, { at });
+    },
+    proposeRecordRevision(recordId, revision) {
+      return post(`/api/records/${encodeURIComponent(recordId)}/revision-proposal`, revision);
+    },
+    confirmRecordRevision(recordId, revision, requestId) {
+      return post(`/api/records/${encodeURIComponent(recordId)}/revisions`, revision, requestId);
+    },
     async listDue({ limit, at }) {
       const url = new URL("/api/due", origin);
       url.searchParams.set("limit", String(limit));
@@ -23672,6 +23716,9 @@ function createSpeakingChunksServer(apiClient) {
       usageRule: string2().min(1).max(2e3),
       example: string2().min(1).max(2e3),
       pronunciationTarget: string2().max(2e3).optional(),
+      sessionId: string2().optional(),
+      topic: string2().max(2e3).optional(),
+      originalContext: string2().max(2e3).optional(),
       source: _enum(["voice_explicit", "voice_suggested"])
     },
     outputSchema: { record: record(string2(), unknown()) }
@@ -23697,6 +23744,92 @@ function createSpeakingChunksServer(apiClient) {
       return failure2(error2);
     }
   });
+  const iso = iso_exports2.datetime().optional();
+  const id = string2().min(1).max(128);
+  const wrap = (key, action) => async (input) => {
+    try {
+      return success({ [key]: await action(input) });
+    } catch (error2) {
+      return failure2(error2);
+    }
+  };
+  server.registerTool("start_learning_session", {
+    description: "Start a distinct speaking session; use once at the opening. A new session closes the previous one. Retrying the same request ID reuses it.",
+    inputSchema: { requestId: id, at: iso },
+    outputSchema: { session: record(string2(), unknown()) }
+  }, wrap("session", (input) => apiClient.startLearningSession(input.requestId, input.at)));
+  server.registerTool("get_review_overview", {
+    description: "Read counts of new-unreviewed and older-due expressions, plus any unfinished round. Use before asking full or partial review.",
+    inputSchema: { at: iso },
+    outputSchema: { newCount: number2(), historicalDueCount: number2(), unfinishedRound: unknown() }
+  }, async (input) => {
+    try {
+      return success(await apiClient.getReviewOverview(input.at));
+    } catch (error2) {
+      return failure2(error2);
+    }
+  });
+  server.registerTool("start_review_round", {
+    description: "Persist the full or partial review queue. An unfinished round resumes; never invent or extend its target list.",
+    inputSchema: { mode: _enum(["full", "partial"]), requestId: id, at: iso },
+    outputSchema: { round: record(string2(), unknown()) }
+  }, wrap("round", (input) => apiClient.startReviewRound(input)));
+  server.registerTool("get_review_page", {
+    description: "Read the next page of persisted target items. Use recordId and item id from the response for each question.",
+    inputSchema: {
+      roundId: id,
+      cursor: number2().int().min(0).optional(),
+      limit: number2().int().min(1).max(20).optional(),
+      at: iso
+    },
+    outputSchema: { page: record(string2(), unknown()) }
+  }, wrap("page", (input) => apiClient.getReviewRound(input.roundId, input.cursor, input.limit, input.at)));
+  server.registerTool("record_review_answer", {
+    description: "Record an actual learner answer for a persisted review item. A wrong answer stays in the round for later retry; never grade from model memory alone.",
+    inputSchema: {
+      roundId: id,
+      itemId: id,
+      requestId: id,
+      outcome: _enum(["missed", "prompted", "independent"]),
+      spokenExpression: string2().max(2e3),
+      at: iso
+    },
+    outputSchema: { progress: record(string2(), unknown()) }
+  }, wrap("progress", (input) => apiClient.recordReviewAnswer(input)));
+  server.registerTool("get_review_progress", {
+    description: "Read persisted pass, retry and unstarted counts before reporting completion.",
+    inputSchema: { roundId: id },
+    outputSchema: { progress: record(string2(), unknown()) }
+  }, wrap("progress", (input) => apiClient.getReviewProgress(input.roundId)));
+  server.registerTool("stop_review_round", {
+    description: "Stop the current review when time runs out or the learner ends it. Keep unstarted items pending and report actual progress.",
+    inputSchema: { roundId: id, at: iso },
+    outputSchema: { progress: record(string2(), unknown()) }
+  }, wrap("progress", (input) => apiClient.stopReviewRound(input.roundId, input.at)));
+  const revisionFields = {
+    recordId: id,
+    reason: string2().min(1).max(2e3),
+    expression: string2().max(2e3).optional(),
+    meaning: string2().max(2e3).optional(),
+    usageRule: string2().max(2e3).optional(),
+    example: string2().max(2e3).optional(),
+    pronunciationTarget: string2().max(2e3).optional(),
+    topic: string2().max(2e3).optional(),
+    originalContext: string2().max(2e3).optional()
+  };
+  server.registerTool("propose_record_revision", {
+    description: "Preview a more natural replacement for an old expression without changing the saved record.",
+    inputSchema: revisionFields,
+    outputSchema: { proposal: record(string2(), unknown()) }
+  }, wrap("proposal", ({ recordId, ...revision }) => apiClient.proposeRecordRevision(recordId, revision)));
+  server.registerTool("confirm_record_revision", {
+    description: "Replace the same old record and keep history only after the learner explicitly approves this proposed correction.",
+    inputSchema: { ...revisionFields, requestId: id, confirmed: boolean2() },
+    outputSchema: { record: record(string2(), unknown()) }
+  }, wrap("record", ({ recordId, requestId, ...revision }) => {
+    if (revision.confirmed !== true) throw new TypeError("explicit confirmation is required");
+    return apiClient.confirmRecordRevision(recordId, revision, requestId);
+  }));
   return server;
 }
 async function runStdio() {
