@@ -1,7 +1,7 @@
 {
   "name": "speaking-coach",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "build:plugin": "esbuild plugin/speaking-chunks/server/index.js --bundle --platform=node --format=esm --target=node26 --outfile=plugin/speaking-chunks/dist/index.js",

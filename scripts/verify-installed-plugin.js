@@ -36,11 +36,18 @@ try {
 
   const tools = await client.listTools();
   const names = tools.tools.map(tool => tool.name).sort();
-  if (names.join(',') !== 'get_due_items,record_practice,save_expression') throw new Error(`Unexpected tools: ${names.join(', ')}`);
+  const required = [
+    'confirm_record_revision', 'get_review_overview', 'get_review_page', 'get_review_progress',
+    'propose_record_revision', 'record_review_answer', 'save_expression',
+    'start_learning_session', 'start_review_round'
+  ];
+  if (!required.every(name => names.includes(name))) throw new Error(`Missing tools: ${required.filter(name => !names.includes(name)).join(', ')}`);
 
   const due = await client.callTool({ name: 'get_due_items', arguments: { limit: 3 } });
   if (due.isError || due.structuredContent.items.length !== 0) throw new Error('Initial due-items call failed');
 
+  const started = await client.callTool({ name: 'start_learning_session', arguments: { requestId: 'verification-session-1' } });
+  if (started.isError) throw new Error('Learning session did not start');
   const input = {
     confirmed: true,
     requestId: 'installed-verification-record',
@@ -49,7 +56,9 @@ try {
     meaning: '一杯咖啡',
     usageRule: 'a cup of + 饮品',
     example: 'I had a cup of coffee.',
-    source: 'voice_explicit'
+    source: 'voice_explicit',
+    sessionId: started.structuredContent.session.id,
+    topic: 'breakfast', originalContext: 'I described what I had for breakfast.'
   };
   const first = await client.callTool({ name: 'save_expression', arguments: input });
   const repeated = await client.callTool({ name: 'save_expression', arguments: input });
@@ -62,12 +71,30 @@ try {
   if (!refused.isError) throw new Error('Unconfirmed save was not refused');
   if (store.listRecords().length !== 1) throw new Error('Temporary backend does not contain exactly one record');
 
-  const practiced = await client.callTool({ name: 'record_practice', arguments: {
-    id: first.structuredContent.record.id, dimension: 'recall', outcome: 'independent'
+  await client.callTool({ name: 'start_learning_session', arguments: { requestId: 'verification-session-2' } });
+  const overview = await client.callTool({ name: 'get_review_overview', arguments: {} });
+  if (overview.isError || overview.structuredContent.newCount !== 1) throw new Error('New expression was not queued for review');
+  const round = await client.callTool({ name: 'start_review_round', arguments: { requestId: 'verification-round', mode: 'full' } });
+  if (round.isError) throw new Error('Review round did not start');
+  const roundId = round.structuredContent.round.roundId;
+  const page = await client.callTool({ name: 'get_review_page', arguments: { roundId } });
+  const item = page.structuredContent?.page.items[0];
+  if (!item || item.recordId !== first.structuredContent.record.id) throw new Error('Review target was not the saved record');
+  const answer = await client.callTool({ name: 'record_review_answer', arguments: {
+    roundId, itemId: item.id, requestId: 'verification-answer', outcome: 'independent',
+    spokenExpression: 'I had a cup of coffee.'
   } });
-  if (practiced.isError || store.listAttempts().length !== 1) throw new Error('Practice outcome was not persisted');
+  if (answer.isError || answer.structuredContent.progress.passed !== 1) throw new Error('Review result was not persisted');
+  const revision = { recordId: item.recordId, expression: 'a mug of coffee',
+    example: 'I had a mug of coffee.', reason: 'Verification of correction history' };
+  const proposal = await client.callTool({ name: 'propose_record_revision', arguments: revision });
+  if (proposal.isError || store.getRecord(item.recordId).expression !== 'a cup of coffee') throw new Error('Proposal unexpectedly changed record');
+  const confirmed = await client.callTool({ name: 'confirm_record_revision', arguments: {
+    ...revision, requestId: 'verification-revision', confirmed: true
+  } });
+  if (confirmed.isError || store.listRecordRevisions(item.recordId).length !== 1) throw new Error('Confirmed revision did not preserve history');
 
-  console.log(`Verified installed plugin: ${names.join(', ')}; confirmed save, duplicate-safe, review persisted, unconfirmed write refused.`);
+  console.log(`Verified installed plugin ${names.length} tools: confirmed save, persisted review, correction history and refusal without consent.`);
 } finally {
   await client.close().catch(() => {});
   await new Promise(resolveClose => api.close(resolveClose));

@@ -23690,7 +23690,7 @@ function failure2(error2) {
   return { isError: true, content: [{ type: "text", text: error2 instanceof Error ? error2.message : "plugin tool failed" }] };
 }
 function createSpeakingChunksServer(apiClient) {
-  const server = new McpServer({ name: "speaking-chunks", version: "0.1.0" });
+  const server = new McpServer({ name: "speaking-chunks", version: "0.2.1" });
   server.registerTool("get_due_items", {
     description: "Read a small set of due English speaking items before practice. Never invent saved history if this fails.",
     inputSchema: {

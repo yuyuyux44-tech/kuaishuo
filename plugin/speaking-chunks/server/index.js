@@ -16,7 +16,7 @@ function failure(error) {
 }
 
 export function createSpeakingChunksServer(apiClient) {
-  const server = new McpServer({ name: 'speaking-chunks', version: '0.1.0' });
+  const server = new McpServer({ name: 'speaking-chunks', version: '0.2.1' });
 
   server.registerTool('get_due_items', {
     description: 'Read a small set of due English speaking items before practice. Never invent saved history if this fails.',

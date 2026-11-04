@@ -53,31 +53,31 @@ codex plugin remove speaking-chunks@speaking-coach-local
 以下命令会创建临时数据库，通过已安装的插件副本完成一次读取和确认保存，然后自动删除全部测试数据：
 
 ```powershell
-node scripts/verify-installed-plugin.js "C:\Users\你的用户名\.codex\plugins\cache\speaking-coach-local\speaking-chunks\0.1.0\dist\index.js"
+node scripts/verify-installed-plugin.js "C:\Users\你的用户名\.codex\plugins\cache\speaking-coach-local\speaking-chunks\0.2.1\dist\index.js"
 ```
 
 成功时会确认：
 
-- 暴露 `get_due_items`、`save_expression` 和 `record_practice`；
+- 暴露会话、复习、保存和修订工具；
 - 能读取空的待复习队列；
-- 确认后的测试词块能写入；
+- 确认后的测试词块能写入，并在下一学习会话进入复习清单；
 - 相同 `requestId` 重试不会重复创建；
 - `confirmed: false` 的写入会被拒绝。
-- 实际练习结果可写回临时后端。
+- 实际复习结果可写回临时后端；确认后的旧记录修订保留历史。
 
 ## 5. 第一次人工体验
 
 重启桌面应用并启用插件后，可以说：
 
-> 我们开始练口语。先看看今天有没有需要复习的内容，然后聊聊我今天喝了什么。
+> 我们开始练口语。先读取复习概况，让我选择全部或部分复习。
 
 重点观察：
 
-1. 没有待复习记录时，是否如实说明，而不是编造记录；
-2. 你不会说“一杯咖啡”时，是否教 `a cup of coffee`；
-3. 是否先让你立即复现或造句；
-4. 保存前是否明确询问你；
-5. 只有你同意后，是否才报告保存成功。
+1. 是否读取真实复习概况并让你选择“全部”或“部分”；
+2. 题目是否对应真实保存的记录，旧记录是否只使用已有例句；
+3. 答对、提示、稍后重试和未开始的数量是否如实记录；
+4. 新学表达是否先练当下说法，再换情境独立输出；
+5. 保存或修订旧记录之前是否征求明确同意，成功后才报告写入。
 
 ## 6. 常见故障
 
